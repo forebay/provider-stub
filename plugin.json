@@ -44,6 +44,15 @@
       "streaming": null
     }
   },
+  "settings": {
+    "account_selection_strategy": {"type": "choice", "layer": "portable", "label": "Account selection", "choices": ["sticky", "round-robin", "hybrid"]},
+    "logging": {"type": "toggle", "layer": "portable", "label": "Logging"},
+    "response_text": {"type": "text", "layer": "portable", "label": "Response text"},
+    "model_count": {"type": "number", "layer": "portable", "label": "Model count"},
+    "latency_ms": {"type": "number", "layer": "portable", "label": "Latency in milliseconds"},
+    "fail_rate": {"type": "number", "layer": "portable", "label": "Failure rate"},
+    "streaming": {"type": "toggle", "layer": "portable", "label": "Streaming, unset to follow the request"}
+  },
   "repo": {
     "role": "Example reference provider",
     "category": "ai-provider",
