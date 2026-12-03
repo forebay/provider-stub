@@ -76,6 +76,13 @@ async function started(settings: Record<string, unknown> = {}): Promise<Running>
   return { home: made, host: await serving(made) };
 }
 
+/** Started over a settings file edited by hand to hold `settings`, which config's set would refuse. */
+async function startedOverHandEdit(settings: Record<string, unknown>): Promise<Running> {
+  const made = await home();
+  made.editSettingsByHand("provider-stub", settings);
+  return { home: made, host: await serving(made) };
+}
+
 function callsOf(host: RunningHost): Calls {
   const calls = host.service<Calls>("consumer", "consumer:calls");
   if (calls === undefined) throw new Error("the consumer registered no calls service");
@@ -193,7 +200,7 @@ describe("provider-stub under the host program, over runtime in a temporary home
   }, RUN_BOUND);
 
   it("answers THROWN with the message of a setting it cannot read", async () => {
-    const { host } = await started({ response_text: 5 });
+    const { host } = await startedOverHandEdit({ response_text: 5 });
     await accountsOf(host).login();
 
     const answer = await callsOf(host).handle(argument(1n));
@@ -203,7 +210,7 @@ describe("provider-stub under the host program, over runtime in a temporary home
   }, RUN_BOUND);
 
   it("refuses an account_selection_strategy it does not know", async () => {
-    const { host } = await started({ account_selection_strategy: "fastest" });
+    const { host } = await startedOverHandEdit({ account_selection_strategy: "fastest" });
     await accountsOf(host).login();
 
     const answer = await callsOf(host).handle(argument(1n));
