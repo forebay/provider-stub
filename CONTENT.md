@@ -12,7 +12,8 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 - `src/stub_provider.c`: the contract. `models` offers the stub models only while the store holds an enabled account;
   `handle` registers its token, serves the request (`src/stub_serve.c`) and forgets the token; `next` hands out the
   stream's events one at a time; `cancel` ends the call its token names, and a token it does not know does nothing.
-- `src/stub_serve.c`: one request. It reads the settings, claims an account through `accounts`, rolls `fail_rate`,
+- `src/stub_serve.c`: one request. It reads the settings, claims an account through `accounts`, answers the rate
+  limit when `src/stub_rate_limit.c` says it names the account, rolls `fail_rate`,
   waits `latency_ms` and answers the canned reply or its six stream events, reporting the outcome to `accounts`. A
   setting it cannot read or a claim `accounts` refuses answers THROWN with the reason.
 - `src/stub_calls.c`: the calls running now, by token, under one lock, and the wait a cancellation ends from another
@@ -27,6 +28,8 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 | case | answer |
 | --- | --- |
+| the rate limit names the claimed account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "the stub account <id> is rate limited until its reset", with the wait until `rate_limit_until`, reported to `accounts` as rate limited with that reset, so the next request claims the next account |
+| nobody available while the rate limit runs | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "every stub account is rate limited", with the wait until the soonest frees |
 | no account can serve | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "no stub account can serve: add one with the login action" |
 | every account cooling | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
 | the `fail_rate` roll | FAILURE 529, `FOREBAY_REPLY_PROVIDER_FAILURE`, "Stub overloaded (fail_rate)", at once, before the latency wait, reported to `accounts` as an error, which cools the account for a short jittered while |
@@ -36,8 +39,10 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 A failure's body is JSON, `{"reply_kind": "<a forebay_reply_kind by its name in reply.h>", "message": "..."}`, with
 `content-type: application/json`, and with `retry-after` in whole seconds, rounded up, when the wait is known; the wait
-is also in the failure's `retry_after_milliseconds`. A stream already handed back is not ended by a cancellation of its
-token.
+is also in the failure's `retry_after_milliseconds`. Routing falls back to a proxy's next chain entry on a 429 and on no
+other failure, so the rate limit is how a test proves a fallback from this provider to another within a request, and
+from a limited account to the next on the request after; the 503 ends the request with the stub's own answer. A
+stream already handed back is not ended by a cancellation of its token.
 
 ## Settings
 
@@ -50,6 +55,8 @@ token.
 | `latency_ms` | 0 | the wait before a reply, which a cancellation ends |
 | `fail_rate` | 0 | the chance, from 0 to 1, that a request answers the 529 |
 | `streaming` | null | null follows the request; true or false forces a stream or a whole reply |
+| `rate_limit_account` | empty | the account id the stub answers rate limited, `*` for each account it claims, in turn, empty for none |
+| `rate_limit_until` | 0 | when that limit resets, in milliseconds since the Unix epoch; from then on the stub serves again |
 
 ## Building and testing
 
@@ -66,13 +73,15 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
 
 - `provider_test` calls the contract over forebay-library's real `accounts`, linked from its objects, in a scratch
   store, with the settings `plugin.json` defaults with each case's own laid over them, and a clock and dice the test
-  sets; cancellation runs from a second thread.
+  sets; cancellation runs from a second thread; and routing's `outcome` reads the 429 as a rate limit with its reset
+  and the 503 as none.
 - `actions_test` calls the `provider-stub:accounts` methods.
 - `stub_proof_test` runs through the real host on `spisor/library`'s host proof kit: a loader requiring the built stub
   and a test-only C plugin consuming `forebay.provider` (`test/caller_plugin.c`), both in the c-host layer beside the
   built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of
   `spisor-host action`: the stub's `login` and `accounts`, and the caller's `models`, a plain and a streamed `handle`,
-  and a cancel from another thread during the latency wait.
+  a cancel from another thread during the latency wait, and the first of two accounts limited: its request answers the
+  429 and the next is served by the second.
 
 ## Start from this template
 
@@ -95,7 +104,7 @@ Rename every identifier that says `provider-stub` or `stub`:
 - The `stub_` prefix of every function and type, and the names and expected texts in `test/`.
 
 The fixture knobs exist so other repos can make the stub misbehave on purpose. **Delete them for a real provider**:
-`fail_rate`, `latency_ms`, `model_count`, `streaming` and `response_text`, in `plugin.json`'s defaults and settings,
-`src/stub_settings.c` and the code in `src/stub_serve.c`, `src/stub_catalog.c` and `src/stub_replies.c` that reads
+`fail_rate`, `latency_ms`, `model_count`, `streaming`, `response_text`, `rate_limit_account` and `rate_limit_until`, in `plugin.json`'s defaults and settings,
+`src/stub_settings.c`, `src/stub_rate_limit.c` and the code in `src/stub_serve.c`, `src/stub_catalog.c` and `src/stub_replies.c` that reads
 them. A real provider replaces the canned replies with calls to its upstream through `http`, and `login` with its own
 sign-in.

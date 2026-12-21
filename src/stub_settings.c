@@ -96,6 +96,19 @@ static int read_streaming(const stub_setting_source *source, stub_streaming *str
     return 1;
 }
 
+/** An empty `rate_limit_account` limits nobody. */
+static int read_rate_limit(const stub_setting_source *source, stub_settings *settings, char **refusal) {
+    if (!read_text(source, "rate_limit_account", &settings->rate_limit_account, refusal) ||
+        !read_number(source, "rate_limit_until", &settings->rate_limit_until, refusal)) {
+        return 0;
+    }
+    if (settings->rate_limit_account[0] == '\0') {
+        spisor_memory_release(settings->rate_limit_account);
+        settings->rate_limit_account = NULL;
+    }
+    return 1;
+}
+
 int stub_settings_read(const stub_setting_source *source, stub_settings *settings, char **refusal) {
     memset(settings, 0, sizeof *settings);
     *refusal = NULL;
@@ -104,7 +117,7 @@ int stub_settings_read(const stub_setting_source *source, stub_settings *setting
                read_number(source, "model_count", &settings->model_count, refusal) &&
                read_number(source, "latency_ms", &settings->latency_milliseconds, refusal) &&
                read_number(source, "fail_rate", &settings->fail_rate, refusal) &&
-               read_streaming(source, &settings->streaming, refusal);
+               read_streaming(source, &settings->streaming, refusal) && read_rate_limit(source, settings, refusal);
     if (!read) {
         stub_settings_release(settings);
     }
@@ -113,5 +126,6 @@ int stub_settings_read(const stub_setting_source *source, stub_settings *setting
 
 void stub_settings_release(stub_settings *settings) {
     spisor_memory_release(settings->response_text);
+    spisor_memory_release(settings->rate_limit_account);
     memset(settings, 0, sizeof *settings);
 }
