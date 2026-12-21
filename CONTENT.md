@@ -1,31 +1,78 @@
-A fake AI provider, the reference example of a provider plugin. It is a weivel plugin that provides
-forebay-library's `forebay.provider` contract and answers every request with a canned reply, so the account,
-routing and fallback pipeline can be proven end to end without reaching any real upstream.
+A fake AI provider, the reference example of a provider plugin. It is a weivel plugin written in C, built as a shared
+library on weivel/c's layer, that provides forebay-library's `forebay.provider` contract (`include/forebay/provider.h`)
+and answers every request with a canned reply, so the account, routing and fallback pipeline can be proven end to end
+without reaching any real upstream. It names no vendor: its failures are forebay's own reply kinds
+(`include/forebay/reply.h`), and a proxy writes them in its client's format.
 
 ## Structure
 
-- `src/plugin.ts`: provides `forebay.provider` and registers the `provider-stub:accounts` service the `login` and
-  `accounts` actions call.
-- `src/provider.ts`: the contract. `models` offers the stub models only while the store holds an enabled account;
-  `handle` claims an account through the `accounts` service, rolls `fail_rate`, waits `latency_ms` and answers the
-  canned reply or its six stream events. No account that can serve, or every account cooling, is a 503 whose body
-  the `anthropic` service's `error_envelope` writes, saying when to retry where that is known; only `fail_rate`'s
-  529 is written here, as the upstream's `overloaded_error`. A setting or an acquire that fails answers THROWN with
-  its message. `cancel` ends the call its token names, and a token it does not know does nothing.
-- `src/cancellations.ts`: the calls running now, by token, and the wait a cancellation ends.
-- `src/account-actions.ts`: `login` adds `stub-<n>@example.com`; `accounts` lists them. The store is `accounts.json`
-  in the directory `weivel.paths` gives the plugin.
-- `src/contract.ts`, `src/models.ts`, `src/replies.ts`, `src/settings.ts`: the binding's shapes, the model list, the
-  replies and the settings, read through `weivel.config`.
+- `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config` and the folder
+  `weivel.paths` gives the plugin, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and
+  registers the methods `provider-stub:accounts` that the `login` and `accounts` actions call.
+- `src/stub_provider.c`: the contract. `models` offers the stub models only while the store holds an enabled account;
+  `handle` registers its token, serves the request (`src/stub_serve.c`) and forgets the token; `next` hands out the
+  stream's events one at a time; `cancel` ends the call its token names, and a token it does not know does nothing.
+- `src/stub_serve.c`: one request. It reads the settings, claims an account through `accounts`, rolls `fail_rate`,
+  waits `latency_ms` and answers the canned reply or its six stream events, reporting the outcome to `accounts`. A
+  setting it cannot read or a claim `accounts` refuses answers THROWN with the reason.
+- `src/stub_calls.c`: the calls running now, by token, under one lock, and the wait a cancellation ends from another
+  thread.
+- `src/stub_accounts.c` and `src/plugin_actions.c`: `login` adds `stub-<n>@example.com`, making the store's folder
+  first, and answers `{"added": <id>}`; `accounts` answers `{"accounts": [{"id", "enabled"}, ...]}`.
+- `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_clock.c`: the
+  model list, the replies and failure bodies, the settings read through `weivel.config` at every call, the clock and
+  the dice.
 
-## Testing
+## What it answers
 
-`npm test` builds `forebay-library`, `runtime` and the test-only `runtime_testing` from `siblings/`
-(`scripts/native.ts`), builds, type-checks and runs vitest. Every test bundles the plugin and starts the real `runtime`
-over a temporary home, laid out by `runtime_testing` through runtime's own writers, with
-`@weivel/typescript`'s host program: `test/stub.test.ts` calls the contract through a consumer plugin and runs the
-actions through the program's ACTION mode; `test/through-the-proxy.test.ts` puts the stub behind the pinned
-`claude-code-proxy` and sends it real HTTP requests.
+| case | answer |
+| --- | --- |
+| no account can serve | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "no stub account can serve: add one with the login action" |
+| every account cooling | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
+| the `fail_rate` roll | FAILURE 529, `FOREBAY_REPLY_PROVIDER_FAILURE`, "Stub overloaded (fail_rate)", at once, before the latency wait, reported to `accounts` as an error, which cools the account for a short jittered while |
+| cancelled during the wait | THROWN, "provider-stub's call was cancelled before it was served", also logged |
+| a setting or a claim refused | THROWN, "provider-stub could not serve the request: <why>" |
+| otherwise | RESPONSE, or STREAM when the request asks for one or `streaming` forces it: the text "<response_text> (served by <model>)", a blank text as "stub response", the model the request names or `stub-model` |
+
+A failure's body is JSON, `{"reply_kind": "<a forebay_reply_kind by its name in reply.h>", "message": "..."}`, with
+`content-type: application/json`, and with `retry-after` in whole seconds, rounded up, when the wait is known; the wait
+is also in the failure's `retry_after_milliseconds`. A stream already handed back is not ended by a cancellation of its
+token.
+
+## Settings
+
+| setting | default | does |
+| --- | --- | --- |
+| `account_selection_strategy` | `hybrid` | `sticky`, `round-robin` or `hybrid`, how `accounts` picks the account |
+| `logging` | `true` | the host's log of the plugin |
+| `response_text` | the greeting | the canned reply's text |
+| `model_count` | 3 | how many models the catalog offers, at least one: `stub-model`, `stub-pro`, `stub-fast`, then `stub-<n>` |
+| `latency_ms` | 0 | the wait before a reply, which a cancellation ends |
+| `fail_rate` | 0 | the chance, from 0 to 1, that a request answers the 529 |
+| `streaming` | null | null follows the request; true or false forces a stream or a whole reply |
+
+## Building and testing
+
+```
+naula siblings
+cmake -S . -B build
+cmake --build build --config Debug
+ctest --test-dir build --output-on-failure -C Debug
+```
+
+`forebay-library` with its nested `library`, and weivel's `core`, `standard`, `libffi` and `c`, `naula` and `download`,
+are checked out under `siblings/` at the commits `repo.json` pins. The plugin builds as `provider-stub.plugin` on every
+platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_entry` alone.
+
+- `provider_test` calls the contract over forebay-library's real `accounts`, linked from its objects, in a scratch
+  store, with the settings `plugin.json` defaults with each case's own laid over them, and a clock and dice the test
+  sets; cancellation runs from a second thread.
+- `actions_test` calls the `provider-stub:accounts` methods.
+- `stub_proof_test` runs through the real host on `spisor/library`'s host proof kit: a loader requiring the built stub
+  and a test-only C plugin consuming `forebay.provider` (`test/caller_plugin.c`), both in the c-host layer beside the
+  built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of
+  `spisor-host action`: the stub's `login` and `accounts`, and the caller's `models`, a plain and a streamed `handle`,
+  and a cancel from another thread during the latency wait.
 
 ## Start from this template
 
@@ -34,27 +81,21 @@ repos run against, so the stub itself keeps every name below; only the copy rena
 
 Rename every identifier that says `provider-stub` or `stub`:
 
-- `package.json`: `name`, `repository.url`, `keywords`.
-- `plugin.json`: `importName`, `id`, `displayName`, `services.provides`, the `actions.*.call.service` values, the
-  `response_text` default and the `repo` block.
-- `repo.json`: `importName`, `description`, `topics`.
-- `.github/docs-config.yml`: `description`. `.github/workflows/release.yml`: `unscoped_name`.
-- `src/plugin.ts`: `ACTIONS_SERVICE` and the `reaches no ... service` error text.
-- `src/models.ts`: `PROVIDER_NAME`, `DEFAULT_MODEL_ID`, `NAMED_MODELS` and the `stub-<n>` name `modelAt` falls back to.
-- `src/provider.ts`: `CANCELLED_MESSAGE`, `ALL_COOLING_MESSAGE`, `NO_ACCOUNT_MESSAGE`, and the inline texts
-  `Stub overloaded (fail_rate)`, `could not report how a request ... went` and `could not serve the request`.
-- `src/settings.ts`: the `setting of provider-stub must be ...` error texts.
-- `src/replies.ts`: `CANNED_MESSAGE_ID` (`msg_stub_0001`) and `BLANK_RESPONSE_TEXT`.
-- `src/account-actions.ts`: the `stub-<n>@example.com` account names and the service named in its doc comment.
-- `stubProvider`, `stubCatalog` and `StubSettings`, and the names and expected texts in `test/`.
+- `plugin.json`: `importName`, `id`, `displayName`, `entry`, `services.provides`, the `actions.*.call.service` values,
+  the `response_text` default and the `repo` block.
+- `repo.json`: `name`, `description`, `topics`. `.github/docs-config.yml`: `description`.
+- `CMakeLists.txt`: the project, the targets and the `OUTPUT_NAME`, which must match `entry`.
+- `src/plugin.c`: `ACTIONS_SERVICE` and the `PROVIDER_STUB_EXPORT` macro.
+- `src/stub_catalog.h`: `STUB_PROVIDER_NAME`, `STUB_DEFAULT_MODEL_ID`; `src/stub_catalog.c`: `NAMED_MODELS` and the
+  `stub-<n>` and `Stub <n>` names past them.
+- `src/stub_serve.c` and `src/stub_serve.h`: the messages, `STUB_CANCELLED_MESSAGE` among them.
+- `src/stub_settings.c`: the `setting of provider-stub` refusal text.
+- `src/stub_replies.c`: `CANNED_MESSAGE_ID` (`msg_stub_0001`) and `BLANK_RESPONSE_TEXT`.
+- `src/stub_accounts.c`: the `stub-<n>@example.com` account names.
+- The `stub_` prefix of every function and type, and the names and expected texts in `test/`.
 
 The fixture knobs exist so other repos can make the stub misbehave on purpose. **Delete them for a real provider**:
-`fail_rate`, `latency_ms`, `model_count`, `streaming` and `response_text`, in `plugin.json`'s defaults,
-`src/settings.ts` and the code in `src/provider.ts`, `src/models.ts` and `src/replies.ts` that reads them. A real
-provider replaces the canned replies with calls to its upstream, and `login` with its own sign-in.
-
-`src/contract.ts` is written by hand: its shapes are what weivel/typescript's binding gives forebay-library's
-definitions, so they must track the `forebay-library` commit `repo.json` pins, and a pin bump re-reads them.
-
-A provider that is not served through a proxy drops `test/through-the-proxy.test.ts` and the `claude-code-proxy` pin
-in `repo.json`.
+`fail_rate`, `latency_ms`, `model_count`, `streaming` and `response_text`, in `plugin.json`'s defaults and settings,
+`src/stub_settings.c` and the code in `src/stub_serve.c`, `src/stub_catalog.c` and `src/stub_replies.c` that reads
+them. A real provider replaces the canned replies with calls to its upstream through `http`, and `login` with its own
+sign-in.

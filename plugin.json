@@ -2,12 +2,9 @@
   "api": 1,
   "importName": "provider-stub",
   "id": "provider-stub",
-  "version": "3.0.0",
-  "language": "typescript",
-  "entry": "dist/plugin.js",
-  "bundle": {
-    "entry": "src/plugin.ts"
-  },
+  "version": "4.0.0",
+  "language": "c",
+  "entry": "provider-stub.plugin",
   "displayName": "Stub",
   "capabilities": {
     "provides": ["forebay.provider"],
@@ -15,7 +12,7 @@
   },
   "services": {
     "provides": ["provider-stub:accounts"],
-    "consumes": ["accounts", "anthropic", "weivel.config", "weivel.paths", "weivel.log"]
+    "consumes": ["accounts", "weivel.config", "weivel.paths", "weivel.log"]
   },
   "actions": {
     "login": {
@@ -56,6 +53,6 @@
   "repo": {
     "role": "Example reference provider",
     "category": "ai-provider",
-    "tech": ["typescript"]
+    "tech": ["c"]
   }
 }

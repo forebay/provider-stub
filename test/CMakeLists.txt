@@ -1,0 +1,36 @@
+spisor_bound_tests()
+
+set(provider_stub_spisor_test_directory ${spisor_library_SOURCE_DIR}/test)
+
+function(provider_stub_test name)
+    add_executable(${name} ${name}.c ${ARGN})
+    target_link_libraries(${name} PRIVATE provider_stub_objects forebay_objects spisor_allocator)
+    target_include_directories(${name} PRIVATE ${forebay_library_SOURCE_DIR}/test)
+    target_compile_definitions(${name} PRIVATE PROVIDER_STUB_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
+        PROVIDER_STUB_MANIFEST_PATH="${PROJECT_SOURCE_DIR}/plugin.json")
+    spisor_strict_warnings(${name})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+provider_stub_test(provider_test)
+provider_stub_test(actions_test ${PROJECT_SOURCE_DIR}/src/plugin_actions.c)
+target_link_libraries(actions_test PRIVATE weivel_c_shared)
+
+add_test(NAME sources_are_ascii
+    COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/src
+        -P ${provider_stub_spisor_test_directory}/ascii_check.cmake)
+
+# A test-only C plugin consuming forebay.provider, as a proxy does, which the proof lists beside the stub.
+add_library(provider_caller_plugin SHARED caller_plugin.c)
+target_link_libraries(provider_caller_plugin PRIVATE weivel_c_shared)
+target_include_directories(provider_caller_plugin PRIVATE ${forebay_library_SOURCE_DIR}/include
+    ${forebay_library_SOURCE_DIR}/test ${spisor_library_SOURCE_DIR}/include)
+set_target_properties(provider_caller_plugin PROPERTIES PREFIX "" OUTPUT_NAME provider-caller SUFFIX ".plugin"
+    C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
+spisor_strict_warnings(provider_caller_plugin)
+
+spisor_add_host_proof(NAME stub_proof_test SOURCES stub_proof_test.c)
+target_compile_definitions(stub_proof_test PRIVATE STUB_MANIFEST_PATH="${PROJECT_SOURCE_DIR}/plugin.json"
+    STUB_PLUGIN_PATH="$<TARGET_FILE:provider_stub>" CALLER_PLUGIN_PATH="$<TARGET_FILE:provider_caller_plugin>"
+    FOREBAY_LIBRARY_PATH="$<TARGET_FILE:forebay_library>" FOREBAY_LIBRARY_SOURCE_PATH="${forebay_library_SOURCE_DIR}")
+add_dependencies(stub_proof_test provider_stub provider_caller_plugin forebay_library)

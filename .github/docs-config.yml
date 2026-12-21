@@ -1,5 +1,2 @@
 kind: generic
-description: The reference provider, a weivel plugin answering forebay-library's forebay.provider contract with canned replies
-badges:
-  - npm-version
-  - npm-downloads
+description: The reference provider, a weivel plugin in C answering forebay-library's forebay.provider contract with canned replies

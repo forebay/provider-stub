@@ -1,0 +1,18 @@
+#ifndef PROVIDER_STUB_SERVE_H
+#define PROVIDER_STUB_SERVE_H
+
+#include "stub_provider.h"
+
+#define STUB_CANCELLED_MESSAGE "provider-stub's call was cancelled before it was served"
+
+/**
+ * Serves one request on an account the pool hands out into the empty `answer`, whose response, failure and message
+ * are freed by stub_serve_release. OUT_OF_MEMORY with the answer left empty.
+ */
+spisor_status stub_serve(const stub_provider *provider, const stub_call *call,
+                         const forebay_provider_handle_argument *argument, forebay_provider_handle_answer *answer);
+
+/** Frees what stub_serve filled, never the stream, and leaves the answer empty. */
+void stub_serve_release(forebay_provider_handle_answer *answer);
+
+#endif
