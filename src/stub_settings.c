@@ -6,7 +6,7 @@
 #include "forebay/accounts.h"
 #include "spisor/allocation.h"
 
-#define REFUSAL_BYTES 256
+#define REFUSAL_FORMAT "the %s setting of provider-stub %s%s"
 
 typedef struct strategy_name {
     const char *name;
@@ -19,18 +19,19 @@ static const strategy_name STRATEGIES[] = {
     {"hybrid", FOREBAY_ACCOUNTS_HYBRID},
 };
 
-/** Sets `*refusal` to "the <key> setting of provider-stub <ending>", NULL when memory ran out; answers 0. */
-static int refused(char **refusal, const char *key, const char *ending) {
-    *refusal = spisor_memory_allocate(REFUSAL_BYTES);
+/** Sets `*refusal` to "the <key> setting of provider-stub <ending><value>", NULL when memory ran out; answers 0. */
+static int refused(char **refusal, const char *key, const char *ending, const char *value) {
+    size_t capacity = sizeof REFUSAL_FORMAT + strlen(key) + strlen(ending) + strlen(value);
+    *refusal = spisor_memory_allocate(capacity);
     if (*refusal != NULL) {
-        snprintf(*refusal, REFUSAL_BYTES, "the %s setting of provider-stub %s", key, ending);
+        snprintf(*refusal, capacity, REFUSAL_FORMAT, key, ending, value);
     }
     return 0;
 }
 
 static int read_tree(const stub_setting_source *source, const char *key, spisor_value_tree *tree, char **refusal) {
     if (!source->read(source->data, key, tree)) {
-        return refused(refusal, key, "cannot be read");
+        return refused(refusal, key, "cannot be read", "");
     }
     return 1;
 }
@@ -44,7 +45,7 @@ static int read_text(const stub_setting_source *source, const char *key, char **
     *text = is_text ? spisor_memory_duplicate_text(tree.root.text) : NULL;
     spisor_value_release(&tree);
     if (!is_text) {
-        return refused(refusal, key, "must be a text");
+        return refused(refusal, key, "must be a text", "");
     }
     return *text != NULL;
 }
@@ -58,7 +59,7 @@ static int read_number(const stub_setting_source *source, const char *key, doubl
     *number = is_number ? tree.root.number : 0;
     spisor_value_release(&tree);
     if (!is_number) {
-        return refused(refusal, key, "must be a number");
+        return refused(refusal, key, "must be a number", "");
     }
     return 1;
 }
@@ -76,9 +77,7 @@ static int read_strategy(const stub_setting_source *source, uint32_t *strategy, 
             return 1;
         }
     }
-    char ending[REFUSAL_BYTES];
-    snprintf(ending, sizeof ending, "must be one of sticky, round-robin, hybrid, not %s", name);
-    refused(refusal, KEY, ending);
+    refused(refusal, KEY, "must be one of sticky, round-robin, hybrid, not ", name);
     spisor_memory_release(name);
     return 0;
 }
