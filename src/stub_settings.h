@@ -5,6 +5,9 @@
 
 #include "spisor/value.h"
 
+/** The `rate_limit_account` that limits every account the stub claims, each in turn. */
+#define STUB_EVERY_ACCOUNT "*"
+
 /** Where the settings are read from: the host's config in the plugin, a JSON record in a test. */
 typedef struct stub_setting_source {
     void *data;
@@ -31,6 +34,10 @@ typedef struct stub_settings {
     double latency_milliseconds;
     double fail_rate;
     stub_streaming streaming;
+    /** The account id a rate limit answers for, STUB_EVERY_ACCOUNT, or NULL for none. */
+    char *rate_limit_account;
+    /** When the rate limit resets, in milliseconds since the Unix epoch. */
+    double rate_limit_until;
 } stub_settings;
 
 /**

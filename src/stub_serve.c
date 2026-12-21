@@ -7,12 +7,16 @@
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
 #include "stub_catalog.h"
+#include "stub_rate_limit.h"
 #include "stub_replies.h"
 
 #define FAIL_RATE_STATUS 529
 #define UNAVAILABLE_STATUS 503
+#define RATE_LIMITED_STATUS 429
 #define FAIL_RATE_MESSAGE "Stub overloaded (fail_rate)"
 #define ALL_COOLING_MESSAGE "every stub account is cooling down"
+#define ALL_LIMITED_MESSAGE "every stub account is rate limited"
+#define LIMITED_FORMAT "the stub account %s is rate limited until its reset"
 #define NO_ACCOUNT_MESSAGE "no stub account can serve: add one with the login action"
 #define NOT_SERVED_PREFIX "provider-stub could not serve the request: "
 #define NOT_REPORTED_FORMAT "provider-stub could not report how a request on %s went: %s"
@@ -76,16 +80,43 @@ static int claimed_one_available(const forebay_accounts_acquire_answer *claim) {
     return claim->kind == FOREBAY_ACCOUNTS_CLAIMED && claim->available == 1 && claim->id != NULL;
 }
 
-/** A 503 saying when to retry where the pool knows it. */
-static spisor_status unavailable(serving *request) {
+/** The wait until the soonest account frees, where the pool knows it. */
+static stub_retry retry_of_claim(const serving *request) {
     const forebay_accounts_acquire_answer *claim = &request->claim;
     stub_retry retry = {claim->knows_available_at == 1, 0};
     if (retry.known && claim->available_at > request->now) {
         retry.milliseconds = claim->available_at - request->now;
     }
+    return retry;
+}
+
+/** A 503 saying when to retry where the pool knows it. */
+static spisor_status unavailable(serving *request) {
+    const forebay_accounts_acquire_answer *claim = &request->claim;
+    stub_retry retry = retry_of_claim(request);
     const char *message =
         claim->kind == FOREBAY_ACCOUNTS_CLAIMED || retry.known ? ALL_COOLING_MESSAGE : NO_ACCOUNT_MESSAGE;
     return answer_failure(request->answer, UNAVAILABLE_STATUS, FOREBAY_REPLY_PROVIDER_FAILURE, message, retry);
+}
+
+/**
+ * While the stub's own limit runs and nobody is available, it is the limit that holds every account, so the answer is
+ * the rate limit with the soonest reset, on which a proxy falls back to its next provider as it would not on a 503.
+ */
+static spisor_status all_limited(serving *request) {
+    stub_retry retry = retry_of_claim(request);
+    return answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, ALL_LIMITED_MESSAGE,
+                          retry);
+}
+
+/** The claimed account answers the limit, as an upstream would, and the pool hears it limited until the reset. */
+static spisor_status limited(serving *request) {
+    double reset_at = request->settings.rate_limit_until;
+    stub_retry retry = {1, reset_at - request->now};
+    char message[LINE_BYTES];
+    snprintf(message, sizeof message, LIMITED_FORMAT, request->claim.id);
+    reported(request, FOREBAY_ACCOUNTS_RATE_LIMITED, 1, reset_at);
+    return answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, message, retry);
 }
 
 static int rolled_failure(const serving *request) {
@@ -142,7 +173,10 @@ static spisor_status canned(serving *request) {
 
 static spisor_status served_on_claim(serving *request) {
     if (!claimed_one_available(&request->claim)) {
-        return unavailable(request);
+        return stub_rate_limit_running(&request->settings, request->now) ? all_limited(request) : unavailable(request);
+    }
+    if (stub_rate_limit_limits(&request->settings, request->claim.id, request->now)) {
+        return limited(request);
     }
     if (rolled_failure(request)) {
         return overloaded(request);

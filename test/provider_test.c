@@ -7,6 +7,7 @@
 #include "stub_world.h"
 
 #include "forebay/reply.h"
+#include "forebay/routing.h"
 #include "stub_clock.h"
 #include "stub_serve.h"
 #include "threads.h"
@@ -417,6 +418,150 @@ static void leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_aft
     world_close(&world);
 }
 
+#define LIMIT_MILLISECONDS 60000.0
+
+/** The world's settings limiting `account` until LIMIT_MILLISECONDS past the world's clock. */
+static void limit_until_later(stub_world *world, const char *account) {
+    char settings[256];
+    snprintf(settings, sizeof settings, "{\"rate_limit_account\": \"%s\", \"rate_limit_until\": %.0f}", account,
+             world_clock + LIMIT_MILLISECONDS);
+    world_set(world, settings);
+}
+
+static void expect_rate_limited(const forebay_provider_handle_answer *answer, double retry, const char *label) {
+    expect_failure(answer, 429, "FOREBAY_REPLY_RATE_LIMITED", "rate limited", label);
+    const forebay_ir_failure *failure = answer->failure;
+    CHECK(failure != NULL && failure->has_retry_after == 1 && failure->retry_after_milliseconds == retry);
+    const char *seconds = header_of(failure, "retry-after");
+    CHECK(seconds != NULL && strcmp(seconds, "60") == 0);
+}
+
+/** The time the store last saw `id` claimed, 0 when it holds no such account. */
+static double last_used(const stub_world *world, const char *id) {
+    char *text = world_store_text(world);
+    cJSON *store = cJSON_Parse(text);
+    double used = 0;
+    const cJSON *account;
+    cJSON_ArrayForEach(account, cJSON_GetObjectItemCaseSensitive(store, "accounts")) {
+        const char *stored = text_member(account, "id");
+        if (stored != NULL && strcmp(stored, id) == 0) {
+            used = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(account, "lastUsed"));
+        }
+    }
+    cJSON_Delete(store);
+    free(text);
+    return used;
+}
+
+static void a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next(void) {
+    stub_world world;
+    forebay_provider_handle_answer limited;
+    forebay_provider_handle_answer served;
+    char first[ID_BYTES];
+    char second[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, first, sizeof first);
+    world_login(&world, second, sizeof second);
+    limit_until_later(&world, first);
+    double limited_at = world_clock;
+    CHECK(handled(&world, 1, 0, &limited) == SPISOR_OK);
+    expect_rate_limited(&limited, LIMIT_MILLISECONDS, "the limited account");
+    world_clock += 1;
+    CHECK(handled(&world, 2, 0, &served) == SPISOR_OK);
+    expect_response(&served, DEFAULT_TEXT, "the next account");
+    CHECK(last_used(&world, first) == limited_at);
+    CHECK(last_used(&world, second) == world_clock);
+    released(&world, &limited);
+    released(&world, &served);
+    world_close(&world);
+}
+
+static void each_account_in_turn_answers_429_and_then_the_soonest_reset(void) {
+    stub_world world;
+    forebay_provider_handle_answer answers[3];
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, "*");
+    for (size_t index = 0; index < 3; index++) {
+        CHECK(handled(&world, index + 1, 0, &answers[index]) == SPISOR_OK);
+    }
+    expect_rate_limited(&answers[0], LIMIT_MILLISECONDS, "the first account");
+    expect_rate_limited(&answers[1], LIMIT_MILLISECONDS, "the second account");
+    expect_rate_limited(&answers[2], LIMIT_MILLISECONDS, "no account left");
+    for (size_t index = 0; index < 3; index++) {
+        released(&world, &answers[index]);
+    }
+    world_close(&world);
+}
+
+static void serves_again_once_the_reset_has_passed(void) {
+    stub_world world;
+    forebay_provider_handle_answer limited;
+    forebay_provider_handle_answer served;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, id);
+    CHECK(handled(&world, 1, 0, &limited) == SPISOR_OK);
+    expect_rate_limited(&limited, LIMIT_MILLISECONDS, "before the reset");
+    world_clock += LIMIT_MILLISECONDS;
+    CHECK(handled(&world, 2, 0, &served) == SPISOR_OK);
+    expect_response(&served, DEFAULT_TEXT, "at the reset");
+    released(&world, &limited);
+    released(&world, &served);
+    world_close(&world);
+}
+
+static void a_limit_on_another_account_leaves_this_one_serving(void) {
+    stub_world world;
+    forebay_provider_handle_answer served;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, "stub-9@example.com");
+    CHECK(handled(&world, 1, 0, &served) == SPISOR_OK);
+    expect_response(&served, DEFAULT_TEXT, "an account the limit does not name");
+    released(&world, &served);
+    world_close(&world);
+}
+
+/** What routing's `outcome`, which decides whether a proxy falls back, reads of a failure the stub answered. */
+static forebay_outcome_answer outcome_of(const forebay_ir_failure *failure) {
+    const forebay_routing_definition *routing = forebay_routing_definition_of();
+    forebay_outcome_argument argument = SPISOR_INIT(forebay_outcome_argument);
+    forebay_outcome_answer answer = SPISOR_INIT(forebay_outcome_answer);
+    argument.status = failure->status;
+    argument.headers = failure->headers;
+    argument.header_count = failure->header_count;
+    argument.now = world_clock;
+    argument.has_retry_after = failure->has_retry_after;
+    argument.retry_after_milliseconds = failure->retry_after_milliseconds;
+    CHECK(routing->outcome(routing->context, &argument, &answer, NULL) == SPISOR_OK);
+    return answer;
+}
+
+/** Routing falls back to the next chain entry on a rate limit and on nothing else a provider fails with. */
+static void routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none(void) {
+    stub_world world;
+    forebay_provider_handle_answer limited;
+    forebay_provider_handle_answer unavailable;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    CHECK(handled(&world, 1, 0, &unavailable) == SPISOR_OK);
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, id);
+    CHECK(handled(&world, 2, 0, &limited) == SPISOR_OK);
+    forebay_outcome_answer limit = outcome_of(limited.failure);
+    forebay_outcome_answer none = outcome_of(unavailable.failure);
+    CHECK(limit.rate_limited == 1 && limit.has_reset_at == 1 && limit.reset_at == world_clock + LIMIT_MILLISECONDS);
+    CHECK(none.rate_limited == 0);
+    released(&world, &limited);
+    released(&world, &unavailable);
+    world_close(&world);
+}
+
 static void refuses_an_argument_short_of_its_first_shape(void) {
     stub_world world;
     world_open(&world, "{}");
@@ -450,6 +595,11 @@ int main(void) {
     answers_a_cancel_of_a_token_it_does_not_know_and_changes_nothing();
     cancels_only_the_call_its_token_names_when_two_run_together();
     leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_after();
+    a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next();
+    each_account_in_turn_answers_429_and_then_the_soonest_reset();
+    serves_again_once_the_reset_has_passed();
+    a_limit_on_another_account_leaves_this_one_serving();
+    routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none();
     refuses_an_argument_short_of_its_first_shape();
     return check_summary("provider_test");
 }

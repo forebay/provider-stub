@@ -38,7 +38,9 @@
       "model_count": 3,
       "latency_ms": 0,
       "fail_rate": 0,
-      "streaming": null
+      "streaming": null,
+      "rate_limit_account": "",
+      "rate_limit_until": 0
     }
   },
   "settings": {
@@ -48,7 +50,9 @@
     "model_count": {"type": "number", "layer": "portable", "label": "Model count"},
     "latency_ms": {"type": "number", "layer": "portable", "label": "Latency in milliseconds"},
     "fail_rate": {"type": "number", "layer": "portable", "label": "Failure rate"},
-    "streaming": {"type": "toggle", "layer": "portable", "label": "Streaming, unset to follow the request"}
+    "streaming": {"type": "toggle", "layer": "portable", "label": "Streaming, unset to follow the request"},
+    "rate_limit_account": {"type": "text", "layer": "portable", "label": "Account to answer rate limited, * for each in turn, empty for none"},
+    "rate_limit_until": {"type": "number", "layer": "portable", "label": "When the rate limit resets, in milliseconds since the Unix epoch"}
   },
   "repo": {
     "role": "Example reference provider",

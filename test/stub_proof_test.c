@@ -6,6 +6,8 @@
  * action is one run of the host: the stub's own `login` and `accounts`, and the caller's calls of the contract.
  */
 
+#include <time.h>
+
 #include "c_plugin_fixture.h"
 
 #define STUB "provider-stub"
@@ -14,6 +16,8 @@
 #define SERVED_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
 #define CANCELLED_TEXT "provider-stub's call was cancelled before it was served"
 #define MANIFEST_BYTES 4096
+#define SETTINGS_BYTES 512
+#define LIMIT_MILLISECONDS 600000.0
 
 /** The caller's manifest: it consumes the capability, and each action calls one of its methods. */
 static void list_caller(host_world *world) {
@@ -92,6 +96,12 @@ static void expect_action(host_world *world, const char *plugin, const char *act
     expect_action_printing(world, plugin, action, expected, NULL);
 }
 
+static double milliseconds_now(void) {
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (double)now.tv_sec * 1000.0 + (double)(now.tv_nsec / 1000000);
+}
+
 /**
  * (1) The host verifies the stub's provide against forebay-library's contract, so the caller finds it; (2) no models
  * before a login and the three after; (3) a plain and a streamed reply; (4) the accounts action lists the account.
@@ -118,11 +128,27 @@ static void a_cancel_from_another_thread_ends_the_latency_wait(void) {
     finish_world(&world);
 }
 
+/** The first account limited: its request answers the limit with its reset, and the next falls to the second. */
+static void a_limited_account_answers_429_and_the_next_request_falls_to_the_next(void) {
+    host_world world;
+    char settings[SETTINGS_BYTES];
+    snprintf(settings, sizeof settings,
+             "{\"rate_limit_account\": \"stub-1@example.com\", \"rate_limit_until\": %.0f}",
+             milliseconds_now() + LIMIT_MILLISECONDS);
+    install_world(&world, "limited", settings);
+    expect_action(&world, STUB, "login", "stub-1@example.com");
+    expect_action(&world, STUB, "login", "stub-2@example.com");
+    expect_action_printing(&world, CALLER, "handle", "failure 429 retry after", "FOREBAY_REPLY_RATE_LIMITED");
+    expect_action(&world, CALLER, "handle", "response: " SERVED_TEXT);
+    finish_world(&world);
+}
+
 int main(void) {
     user_path_guard guard;
     guard_user_path(&guard);
     the_stub_serves_through_the_host_after_its_login_action();
     a_cancel_from_another_thread_ends_the_latency_wait();
+    a_limited_account_answers_429_and_the_next_request_falls_to_the_next();
     expect_user_path_unchanged(&guard);
     return check_summary("stub_proof_test");
 }
