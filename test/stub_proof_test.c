@@ -6,9 +6,9 @@
  * action is one run of the host: the stub's own `login` and `accounts`, and the caller's calls of the contract.
  */
 
-#include <time.h>
-
 #include "c_plugin_fixture.h"
+
+#include <time.h>
 
 #define STUB "provider-stub"
 #define CALLER "provider-caller"

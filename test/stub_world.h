@@ -26,37 +26,37 @@
 static double world_clock = 1700000000000.0;
 static double world_dice = 0.5;
 
-static double world_now(void) {
+static inline double world_now(void) {
     return world_clock;
 }
 
-static double world_random(void) {
+static inline double world_random(void) {
     return world_dice;
 }
 
 typedef struct stub_world {
     char folder[WORLD_PATH_BYTES];
-    char store[WORLD_PATH_BYTES];
+    char store[WORLD_PATH_BYTES + 32];
     cJSON *settings;
     char log[WORLD_LOG_BYTES];
     stub_provider *provider;
     const forebay_provider_definition *definition;
 } stub_world;
 
-static void world_log(void *data, stub_log_level level, const char *line) {
+static inline void world_log(void *data, stub_log_level level, const char *line) {
     stub_world *world = data;
     size_t used = strlen(world->log);
     snprintf(world->log + used, sizeof world->log - used, "%s %s\n", level == STUB_LOG_WARNING ? "warn" : "info",
              line);
 }
 
-static int world_read_setting(void *data, const char *key, spisor_value_tree *tree) {
+static inline int world_read_setting(void *data, const char *key, spisor_value_tree *tree) {
     const stub_world *world = data;
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(world->settings, key);
     return value == NULL || spisor_value_of_json(value, tree) == SPISOR_OK;
 }
 
-static cJSON *manifest_defaults(void) {
+static inline cJSON *manifest_defaults(void) {
     char *text = check_read_text(PROVIDER_STUB_MANIFEST_PATH);
     cJSON *manifest = text == NULL ? NULL : cJSON_Parse(text);
     free(text);
@@ -68,7 +68,7 @@ static cJSON *manifest_defaults(void) {
 }
 
 /** Lays `overrides`, a JSON object's text, over the world's settings. */
-static void world_set(stub_world *world, const char *overrides) {
+static inline void world_set(stub_world *world, const char *overrides) {
     cJSON *laid = cJSON_Parse(overrides);
     CHECK(laid != NULL);
     const cJSON *member;
@@ -79,7 +79,7 @@ static void world_set(stub_world *world, const char *overrides) {
     cJSON_Delete(laid);
 }
 
-static void world_open(stub_world *world, const char *overrides) {
+static inline void world_open(stub_world *world, const char *overrides) {
     memset(world, 0, sizeof *world);
     scratch_folder(world->folder, sizeof world->folder);
     snprintf(world->store, sizeof world->store, "%s/accounts.json", world->folder);
@@ -101,13 +101,13 @@ static void world_open(stub_world *world, const char *overrides) {
     world->definition = &world->provider->definition;
 }
 
-static void world_close(stub_world *world) {
+static inline void world_close(stub_world *world) {
     stub_provider_close(world->provider);
     cJSON_Delete(world->settings);
 }
 
 /** Adds the next demo account as the login action does, answering its id into `id`. */
-static void world_login(stub_world *world, char *id, size_t capacity) {
+static inline void world_login(stub_world *world, char *id, size_t capacity) {
     spisor_value_tree answer = SPISOR_INIT(spisor_value_tree);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     CHECK(stub_accounts_login(&world->provider->hooks.accounts, world_clock, &answer, &refusal) == SPISOR_OK);
@@ -118,7 +118,7 @@ static void world_login(stub_world *world, char *id, size_t capacity) {
 }
 
 /** The store's text, freed with free; NULL when there is none. */
-static char *world_store_text(const stub_world *world) {
+static inline char *world_store_text(const stub_world *world) {
     return check_read_text(world->store);
 }
 

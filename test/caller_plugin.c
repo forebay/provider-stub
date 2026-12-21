@@ -37,6 +37,7 @@ static void pause_milliseconds(long milliseconds) {
 #define OPERATION_COUNT 4
 #define MOST_ACTIVATIONS 8
 #define LINE_BYTES 8192
+#define SAID_BYTES 4096
 #define CANCELLED_TOKEN 7
 #define CANCEL_AFTER_MILLISECONDS 300
 
@@ -132,7 +133,7 @@ static weivel_c_status models(void *data, const weivel_standard_value *arguments
 static void summarise_stream(const forebay_provider_definition *provider, forebay_provider_stream *stream,
                              char *text) {
     size_t events = 0;
-    char said[LINE_BYTES] = "";
+    char said[SAID_BYTES] = "";
     for (;;) {
         forebay_provider_next_answer next = SPISOR_INIT(forebay_provider_next_answer);
         if (provider->next(provider->context, stream, &next) != SPISOR_OK ||
