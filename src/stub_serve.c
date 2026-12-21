@@ -1,0 +1,209 @@
+#include "stub_serve.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "forebay/reply.h"
+#include "spisor/allocation.h"
+#include "spisor/definition.h"
+#include "stub_catalog.h"
+#include "stub_replies.h"
+
+#define FAIL_RATE_STATUS 529
+#define UNAVAILABLE_STATUS 503
+#define FAIL_RATE_MESSAGE "Stub overloaded (fail_rate)"
+#define ALL_COOLING_MESSAGE "every stub account is cooling down"
+#define NO_ACCOUNT_MESSAGE "no stub account can serve: add one with the login action"
+#define NOT_SERVED_PREFIX "provider-stub could not serve the request: "
+#define NOT_REPORTED_FORMAT "provider-stub could not report how a request on %s went: %s"
+#define LINE_BYTES 512
+
+/** One request being served: what it reads, and the claim it made. */
+typedef struct serving {
+    const stub_provider *provider;
+    const stub_call *call;
+    const forebay_provider_handle_argument *argument;
+    forebay_provider_handle_answer *answer;
+    stub_settings settings;
+    double now;
+    forebay_accounts_acquire_answer claim;
+} serving;
+
+/** A thrown call, its message written only into an answer whose size reaches it, since it lies past the first shape. */
+static spisor_status answer_thrown(forebay_provider_handle_answer *answer, const char *prefix, const char *detail) {
+    answer->kind = FOREBAY_PROVIDER_HANDLE_THROWN;
+    if (!spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
+        return SPISOR_OK;
+    }
+    size_t capacity = strlen(prefix) + strlen(detail) + 1;
+    char *message = spisor_memory_allocate(capacity);
+    if (message == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
+    snprintf(message, capacity, "%s%s", prefix, detail);
+    answer->message = message;
+    return SPISOR_OK;
+}
+
+static spisor_status answer_failure(forebay_provider_handle_answer *answer, uint32_t status, uint32_t reply_kind,
+                                    const char *message, stub_retry retry) {
+    answer->failure = stub_failure(status, reply_kind, message, retry);
+    answer->kind = FOREBAY_PROVIDER_HANDLE_FAILURE;
+    return answer->failure == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+static void logged(const stub_hooks *hooks, stub_log_level level, const char *line) {
+    if (hooks->log != NULL) {
+        hooks->log(hooks->log_data, level, line);
+    }
+}
+
+/** Records how the request went on the claimed account; a report that fails is logged, and the answer still given. */
+static void reported(const serving *request, uint32_t outcome, int has_reset_at, double reset_at) {
+    const stub_hooks *hooks = &request->provider->hooks;
+    stub_report report = {request->claim.id, outcome, request->now, hooks->random(), has_reset_at, reset_at};
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    if (stub_accounts_report(&hooks->accounts, &report, &refusal) != SPISOR_OK) {
+        char line[LINE_BYTES];
+        snprintf(line, sizeof line, NOT_REPORTED_FORMAT, request->claim.id,
+                 refusal.detail == NULL ? "out of memory" : refusal.detail);
+        logged(hooks, STUB_LOG_WARNING, line);
+    }
+    spisor_refusal_release(&refusal);
+}
+
+static int claimed_one_available(const forebay_accounts_acquire_answer *claim) {
+    return claim->kind == FOREBAY_ACCOUNTS_CLAIMED && claim->available == 1 && claim->id != NULL;
+}
+
+/** A 503 saying when to retry where the pool knows it. */
+static spisor_status unavailable(serving *request) {
+    const forebay_accounts_acquire_answer *claim = &request->claim;
+    stub_retry retry = {claim->knows_available_at == 1, 0};
+    if (retry.known && claim->available_at > request->now) {
+        retry.milliseconds = claim->available_at - request->now;
+    }
+    const char *message =
+        claim->kind == FOREBAY_ACCOUNTS_CLAIMED || retry.known ? ALL_COOLING_MESSAGE : NO_ACCOUNT_MESSAGE;
+    return answer_failure(request->answer, UNAVAILABLE_STATUS, FOREBAY_REPLY_PROVIDER_FAILURE, message, retry);
+}
+
+static int rolled_failure(const serving *request) {
+    return request->settings.fail_rate > 0 && request->provider->hooks.random() < request->settings.fail_rate;
+}
+
+/**
+ * @implNote The failure roll comes before the latency wait, so a failing stub fails at once. It is reported as an
+ * error, which cools the account down for a short jittered while, so `fail_rate` also exercises rotation and cooldown.
+ */
+static spisor_status overloaded(serving *request) {
+    stub_retry unknown = {0, 0};
+    reported(request, FOREBAY_ACCOUNTS_ERROR, 0, 0);
+    return answer_failure(request->answer, FAIL_RATE_STATUS, FOREBAY_REPLY_PROVIDER_FAILURE, FAIL_RATE_MESSAGE,
+                          unknown);
+}
+
+static int was_cancelled(const serving *request) {
+    stub_calls *calls = request->provider->calls;
+    double latency = request->settings.latency_milliseconds;
+    int waited = latency <= 0 || stub_calls_waited(calls, request->call, latency);
+    return !waited || stub_calls_cancelled(calls, request->call);
+}
+
+static spisor_status cancelled(serving *request) {
+    logged(&request->provider->hooks, STUB_LOG_INFO, STUB_CANCELLED_MESSAGE);
+    return answer_thrown(request->answer, "", STUB_CANCELLED_MESSAGE);
+}
+
+static int streams(const serving *request) {
+    switch (request->settings.streaming) {
+    case STUB_STREAMING_ALWAYS:
+        return 1;
+    case STUB_STREAMING_NEVER:
+        return 0;
+    default:
+        return request->argument->request->stream == 1;
+    }
+}
+
+static spisor_status canned(serving *request) {
+    const forebay_ir_request *asked = request->argument->request;
+    const char *model = asked->model != NULL && asked->model[0] != '\0' ? asked->model : STUB_DEFAULT_MODEL_ID;
+    forebay_provider_handle_answer *answer = request->answer;
+    if (streams(request)) {
+        answer->kind = FOREBAY_PROVIDER_HANDLE_STREAM;
+        answer->stream = stub_canned_stream(model, request->settings.response_text);
+        return answer->stream == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+    }
+    answer->kind = FOREBAY_PROVIDER_HANDLE_RESPONSE;
+    answer->response = stub_canned_response(model, request->settings.response_text);
+    return answer->response == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
+static spisor_status served_on_claim(serving *request) {
+    if (!claimed_one_available(&request->claim)) {
+        return unavailable(request);
+    }
+    if (rolled_failure(request)) {
+        return overloaded(request);
+    }
+    if (was_cancelled(request)) {
+        return cancelled(request);
+    }
+    reported(request, FOREBAY_ACCOUNTS_SUCCESS, 0, 0);
+    return canned(request);
+}
+
+static spisor_status served_with_settings(serving *request) {
+    const stub_accounts *accounts = &request->provider->hooks.accounts;
+    spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
+    request->now = request->provider->hooks.now();
+    spisor_status status =
+        stub_accounts_acquire(accounts, request->settings.strategy, request->now, &request->claim, &refusal);
+    if (status == SPISOR_OK) {
+        status = served_on_claim(request);
+    } else if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
+        status = answer_thrown(request->answer, NOT_SERVED_PREFIX,
+                               refusal.detail == NULL ? "the accounts service refused the claim" : refusal.detail);
+    }
+    spisor_refusal_release(&refusal);
+    accounts->service->release_acquire_answer(accounts->service->context, &request->claim);
+    return status;
+}
+
+spisor_status stub_serve(const stub_provider *provider, const stub_call *call,
+                         const forebay_provider_handle_argument *argument, forebay_provider_handle_answer *answer) {
+    serving request;
+    memset(&request, 0, sizeof request);
+    request.provider = provider;
+    request.call = call;
+    request.argument = argument;
+    request.answer = answer;
+    request.claim.size = (uint32_t)sizeof request.claim;
+    char *refusal = NULL;
+    spisor_status status = SPISOR_OUT_OF_MEMORY;
+    if (stub_settings_read(&provider->hooks.settings, &request.settings, &refusal)) {
+        status = served_with_settings(&request);
+        stub_settings_release(&request.settings);
+    } else if (refusal != NULL) {
+        status = answer_thrown(answer, NOT_SERVED_PREFIX, refusal);
+    }
+    spisor_memory_release(refusal);
+    if (status != SPISOR_OK) {
+        stub_serve_release(answer);
+    }
+    return status;
+}
+
+void stub_serve_release(forebay_provider_handle_answer *answer) {
+    stub_response_release(answer->response);
+    stub_failure_release(answer->failure);
+    answer->kind = 0;
+    answer->response = NULL;
+    answer->failure = NULL;
+    answer->stream = NULL;
+    if (spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
+        spisor_memory_release((char *)answer->message);
+        answer->message = NULL;
+    }
+}

@@ -1,0 +1,41 @@
+#ifndef PROVIDER_STUB_PROVIDER_H
+#define PROVIDER_STUB_PROVIDER_H
+
+#include "forebay/provider.h"
+#include "stub_accounts.h"
+#include "stub_calls.h"
+#include "stub_settings.h"
+
+typedef enum stub_log_level {
+    STUB_LOG_INFO = 1,
+    STUB_LOG_WARNING = 2
+} stub_log_level;
+
+/** What serving a request reaches outside itself for; the clock and the dice are hooks so a test decides them. */
+typedef struct stub_hooks {
+    stub_accounts accounts;
+    stub_setting_source settings;
+    double (*now)(void);
+    /** A fraction in [0, 1). */
+    double (*random)(void);
+    void (*log)(void *data, stub_log_level level, const char *line);
+    void *log_data;
+} stub_hooks;
+
+/**
+ * The stub's `forebay.provider` implementation: `definition` first, so the very pointer provided is the provider's,
+ * and its context the provider itself.
+ */
+typedef struct stub_provider {
+    forebay_provider_definition definition;
+    stub_hooks hooks;
+    stub_calls *calls;
+} stub_provider;
+
+/** A provider over `hooks`, whose texts must outlive it; NULL out of memory. */
+stub_provider *stub_provider_open(const stub_hooks *hooks);
+
+/** Frees the provider once no call runs in it. NULL does nothing. */
+void stub_provider_close(stub_provider *provider);
+
+#endif

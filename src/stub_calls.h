@@ -1,0 +1,36 @@
+#ifndef PROVIDER_STUB_CALLS_H
+#define PROVIDER_STUB_CALLS_H
+
+#include <stdint.h>
+
+/** One call running now, under the token its handle argument carried. */
+typedef struct stub_call stub_call;
+
+/**
+ * The calls running now, by token, so `cancel` can end the one it names from any thread. The most recent call
+ * registered under a token is the one a cancellation of it reaches.
+ */
+typedef struct stub_calls stub_calls;
+
+/** An empty table; NULL out of memory. */
+stub_calls *stub_calls_create(void);
+
+/** Frees the table; every call must have ended. NULL does nothing. */
+void stub_calls_free(stub_calls *calls);
+
+/** Registers a call under `token`; NULL out of memory. */
+stub_call *stub_calls_begin(stub_calls *calls, uint64_t token);
+
+/** Forgets a call once it answered and frees it. */
+void stub_calls_end(stub_calls *calls, stub_call *call);
+
+/** Marks the most recent call under `token` cancelled; a token no running call carries does nothing. */
+void stub_calls_cancel(stub_calls *calls, uint64_t token);
+
+/** Whether the call was cancelled. */
+int stub_calls_cancelled(stub_calls *calls, const stub_call *call);
+
+/** Waits `milliseconds`, answering 0 as soon as the call is cancelled and 1 once the wait ran out. */
+int stub_calls_waited(stub_calls *calls, const stub_call *call, double milliseconds);
+
+#endif
