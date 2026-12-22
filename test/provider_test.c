@@ -141,23 +141,31 @@ static void offers_model_count_models_and_never_fewer_than_one(void) {
     world_close(&world);
 }
 
+static void write_store(const stub_world *world, const char *text) {
+    FILE *file = fopen(world->store, "wb");
+    fputs(text, file);
+    fclose(file);
+}
+
+static void disable_first_account(const stub_world *world) {
+    char *text = world_store_text(world);
+    cJSON *store = cJSON_Parse(text);
+    cJSON *account = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(store, "accounts"), 0);
+    cJSON_ReplaceItemInObjectCaseSensitive(account, "enabled", cJSON_CreateFalse());
+    char *edited = cJSON_PrintUnformatted(store);
+    write_store(world, edited);
+    cJSON_free(edited);
+    cJSON_Delete(store);
+    free(text);
+}
+
 static void offers_no_models_while_its_only_account_is_disabled(void) {
     stub_world world;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    char *text = world_store_text(&world);
-    cJSON *store = cJSON_Parse(text);
-    cJSON *account = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(store, "accounts"), 0);
-    cJSON_ReplaceItemInObjectCaseSensitive(account, "enabled", cJSON_CreateFalse());
-    char *edited = cJSON_PrintUnformatted(store);
-    FILE *file = fopen(world.store, "wb");
-    fputs(edited, file);
-    fclose(file);
+    disable_first_account(&world);
     expect_catalog(&world, "", "a disabled account");
-    cJSON_free(edited);
-    cJSON_Delete(store);
-    free(text);
     world_close(&world);
 }
 
@@ -234,9 +242,7 @@ static void answers_thrown_when_the_accounts_service_refuses_the_claim(void) {
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    FILE *file = fopen(world.store, "wb");
-    fputs("not a store", file);
-    fclose(file);
+    write_store(&world, "not a store");
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
     expect_thrown(&answer, "provider-stub could not serve the request", "an unreadable store");
     released(&world, &answer);
@@ -419,6 +425,8 @@ static void leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_aft
 }
 
 #define LIMIT_MILLISECONDS 60000.0
+/** What `accounts` cools an account for on an error with the world's dice at one half. */
+#define ERROR_COOLDOWN_AT_HALF_DICE 187.0
 
 /** The world's settings limiting `account` until LIMIT_MILLISECONDS past the world's clock. */
 static void limit_until_later(stub_world *world, const char *account) {
@@ -429,11 +437,13 @@ static void limit_until_later(stub_world *world, const char *account) {
 }
 
 static void expect_rate_limited(const forebay_provider_handle_answer *answer, double retry, const char *label) {
+    char expected[32];
     expect_failure(answer, 429, "FOREBAY_REPLY_RATE_LIMITED", "rate limited", label);
     const forebay_ir_failure *failure = answer->failure;
     CHECK(failure != NULL && failure->has_retry_after == 1 && failure->retry_after_milliseconds == retry);
     const char *seconds = header_of(failure, "retry-after");
-    CHECK(seconds != NULL && strcmp(seconds, "60") == 0);
+    snprintf(expected, sizeof expected, "%.0f", ceil(retry / 1000));
+    CHECK(seconds != NULL && strcmp(seconds, expected) == 0);
 }
 
 /** The time the store last saw `id` claimed, 0 when it holds no such account. */
@@ -451,6 +461,25 @@ static double last_used(const stub_world *world, const char *id) {
     cJSON_Delete(store);
     free(text);
     return used;
+}
+
+/** The id the store last saw claimed, in a buffer the next call overwrites. */
+static const char *claimed_last(const stub_world *world) {
+    static char id[ID_BYTES];
+    char *text = world_store_text(world);
+    cJSON *store = cJSON_Parse(text);
+    double latest = 0;
+    const cJSON *account;
+    cJSON_ArrayForEach(account, cJSON_GetObjectItemCaseSensitive(store, "accounts")) {
+        const cJSON *used = cJSON_GetObjectItemCaseSensitive(account, "lastUsed");
+        if (cJSON_IsNumber(used) && used->valuedouble > latest) {
+            latest = used->valuedouble;
+            snprintf(id, sizeof id, "%s", text_member(account, "id"));
+        }
+    }
+    cJSON_Delete(store);
+    free(text);
+    return id;
 }
 
 static void a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next(void) {
@@ -527,6 +556,77 @@ static void a_limit_on_another_account_leaves_this_one_serving(void) {
     world_close(&world);
 }
 
+static void a_limit_that_names_nobody_logged_in_leaves_the_503_with_its_login_text(const char *account) {
+    stub_world world;
+    forebay_provider_handle_answer answer;
+    world_open(&world, "{}");
+    limit_until_later(&world, account);
+    CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
+    expect_failure(&answer, 503, "FOREBAY_REPLY_PROVIDER_FAILURE", "login action", account);
+    CHECK(answer.failure != NULL && answer.failure->has_retry_after == 0);
+    released(&world, &answer);
+    world_close(&world);
+}
+
+/** The only account cools on an error, before the limit could answer for it. */
+static void a_limit_leaves_the_503_to_an_account_cooling_on_an_error(const char *account) {
+    stub_world world;
+    forebay_provider_handle_answer failed;
+    forebay_provider_handle_answer cooling;
+    char id[ID_BYTES];
+    world_open(&world, "{\"fail_rate\": 1}");
+    world_login(&world, id, sizeof id);
+    CHECK(handled(&world, 1, 0, &failed) == SPISOR_OK);
+    limit_until_later(&world, account);
+    CHECK(handled(&world, 2, 0, &cooling) == SPISOR_OK);
+    expect_failure(&cooling, 503, "FOREBAY_REPLY_PROVIDER_FAILURE", "cooling down", account);
+    CHECK(cooling.failure != NULL && cooling.failure->has_retry_after == 1);
+    released(&world, &failed);
+    released(&world, &cooling);
+    world_close(&world);
+}
+
+static void a_limit_holds_no_account_that_is_disabled(void) {
+    stub_world world;
+    forebay_provider_handle_answer limited;
+    forebay_provider_handle_answer answer;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, id);
+    CHECK(handled(&world, 1, 0, &limited) == SPISOR_OK);
+    disable_first_account(&world);
+    CHECK(handled(&world, 2, 0, &answer) == SPISOR_OK);
+    expect_failure(&answer, 503, "FOREBAY_REPLY_PROVIDER_FAILURE", "login action", "a disabled limited account");
+    released(&world, &limited);
+    released(&world, &answer);
+    world_close(&world);
+}
+
+/** One account limited for a minute, the other cooling on an error for less, so the wait is the other's. */
+static void a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest(const char *strategy) {
+    stub_world world;
+    forebay_provider_handle_answer answers[3];
+    char settings[128];
+    char id[ID_BYTES];
+    snprintf(settings, sizeof settings, "{\"account_selection_strategy\": \"%s\"}", strategy);
+    world_open(&world, settings);
+    world_login(&world, id, sizeof id);
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, "*");
+    CHECK(handled(&world, 1, 0, &answers[0]) == SPISOR_OK);
+    limit_until_later(&world, claimed_last(&world));
+    world_set(&world, "{\"fail_rate\": 1}");
+    CHECK(handled(&world, 2, 0, &answers[1]) == SPISOR_OK);
+    CHECK(answers[1].failure != NULL && answers[1].failure->status == 529);
+    CHECK(handled(&world, 3, 0, &answers[2]) == SPISOR_OK);
+    expect_rate_limited(&answers[2], ERROR_COOLDOWN_AT_HALF_DICE, strategy);
+    for (size_t index = 0; index < 3; index++) {
+        released(&world, &answers[index]);
+    }
+    world_close(&world);
+}
+
 /** What routing's `outcome`, which decides whether a proxy falls back, reads of a failure the stub answered. */
 static forebay_outcome_answer outcome_of(const forebay_ir_failure *failure) {
     const forebay_routing_definition *routing = forebay_routing_definition_of();
@@ -599,6 +699,14 @@ int main(void) {
     each_account_in_turn_answers_429_and_then_the_soonest_reset();
     serves_again_once_the_reset_has_passed();
     a_limit_on_another_account_leaves_this_one_serving();
+    a_limit_that_names_nobody_logged_in_leaves_the_503_with_its_login_text("typo@example.com");
+    a_limit_that_names_nobody_logged_in_leaves_the_503_with_its_login_text("*");
+    a_limit_leaves_the_503_to_an_account_cooling_on_an_error("typo@example.com");
+    a_limit_leaves_the_503_to_an_account_cooling_on_an_error("stub-1@example.com");
+    a_limit_leaves_the_503_to_an_account_cooling_on_an_error("*");
+    a_limit_holds_no_account_that_is_disabled();
+    a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest("hybrid");
+    a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest("round-robin");
     routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none();
     refuses_an_argument_short_of_its_first_shape();
     return check_summary("provider_test");

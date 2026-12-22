@@ -34,9 +34,9 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 | case | answer |
 | --- | --- |
 | the rate limit names the claimed account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "the stub account <id> is rate limited until its reset", with the wait until `rate_limit_until`, reported to `accounts` as rate limited with that reset, so the next request claims the next account |
-| nobody available while the rate limit runs | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "every stub account is rate limited", with the wait until the soonest frees |
-| no account can serve | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "no stub account can serve: add one with the login action" |
-| every account cooling | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
+| nobody available, and the rate limit holds at least one enabled account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "no stub account is available: at least one is rate limited", with the wait until the soonest frees, whatever that one cools for |
+| no account can serve, also under a rate limit that names none of the store | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "no stub account can serve: add one with the login action" |
+| every account cooling, none of them on the rate limit | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
 | the `fail_rate` roll | FAILURE 529, `FOREBAY_REPLY_PROVIDER_FAILURE`, "Stub overloaded (fail_rate)", at once, before the latency wait, reported to `accounts` as an error, which cools the account for a short jittered while |
 | cancelled during the wait | THROWN, "provider-stub's call was cancelled before it was served", also logged |
 | called after the deactivation | THROWN, "provider-stub was deactivated and serves no more calls", at once; `models` answers REFUSED and an action fails with the same text |

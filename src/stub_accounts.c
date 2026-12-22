@@ -9,6 +9,8 @@
 #define ACCOUNT_ID_BYTES 64
 #define ERROR_COOLDOWN_BASE_MILLISECONDS 250
 #define ERROR_COOLDOWN_MAX_MILLISECONDS 2000
+/** The `cooldownReason` the accounts service stores for a rate limit without a lane, which every report here is. */
+#define RATE_LIMITED_REASON "rate limited"
 
 /** Answers `status`, a refusal the service filled moved into `refusal` as spisor_refuse's own. */
 static spisor_status relayed(const forebay_accounts_definition *service, spisor_status status,
@@ -29,9 +31,13 @@ static spisor_status listed(const stub_accounts *accounts, forebay_accounts_list
     return relayed(accounts->service, status, &service_refusal, refusal);
 }
 
+static const char *text_of(const spisor_value *account, const char *key) {
+    const spisor_value *member = spisor_value_member(account, key, strlen(key));
+    return member != NULL && member->kind == SPISOR_VALUE_TEXT ? member->text : NULL;
+}
+
 static const char *id_of(const spisor_value *account) {
-    const spisor_value *id = spisor_value_member(account, "id", 2);
-    return id != NULL && id->kind == SPISOR_VALUE_TEXT ? id->text : NULL;
+    return text_of(account, "id");
 }
 
 /** Enabled unless its `enabled` is false. */
@@ -40,15 +46,46 @@ static int is_enabled(const spisor_value *account) {
     return enabled == NULL || enabled->kind != SPISOR_VALUE_BOOLEAN || enabled->boolean;
 }
 
-spisor_status stub_accounts_any_enabled(const stub_accounts *accounts, int *any, spisor_refusal *refusal) {
+static int is_cooling(const spisor_value *account, double now) {
+    const spisor_value *until = spisor_value_member(account, "coolingDownUntil", 16);
+    return until != NULL && until->kind == SPISOR_VALUE_NUMBER && until->number > now;
+}
+
+/** The rate limited accounts looked for: of one id, or of any for NULL, still cooling at `now`. */
+typedef struct limited_search {
+    const char *id;
+    double now;
+} limited_search;
+
+static int is_rate_limited(const spisor_value *account, const limited_search *search) {
+    const char *id = id_of(account);
+    const char *reason = text_of(account, "cooldownReason");
+    return id != NULL && (search->id == NULL || strcmp(id, search->id) == 0) && is_cooling(account, search->now) &&
+           reason != NULL && strcmp(reason, RATE_LIMITED_REASON) == 0;
+}
+
+/** Whether the store holds an enabled account, one `search` finds unless it is NULL. */
+static spisor_status any_enabled(const stub_accounts *accounts, const limited_search *search, int *any,
+                                 spisor_refusal *refusal) {
     forebay_accounts_list_answer answer = SPISOR_INIT(forebay_accounts_list_answer);
     spisor_status status = listed(accounts, &answer, refusal);
     *any = 0;
     for (size_t index = 0; status == SPISOR_OK && index < answer.count && !*any; index++) {
-        *any = is_enabled(&answer.accounts[index]);
+        const spisor_value *account = &answer.accounts[index];
+        *any = is_enabled(account) && (search == NULL || is_rate_limited(account, search));
     }
     accounts->service->release_list_answer(accounts->service->context, &answer);
     return status;
+}
+
+spisor_status stub_accounts_any_enabled(const stub_accounts *accounts, int *any, spisor_refusal *refusal) {
+    return any_enabled(accounts, NULL, any, refusal);
+}
+
+spisor_status stub_accounts_any_rate_limited(const stub_accounts *accounts, const char *id, double now, int *any,
+                                             spisor_refusal *refusal) {
+    limited_search search = {id, now};
+    return any_enabled(accounts, &search, any, refusal);
 }
 
 static int is_taken(const forebay_accounts_list_answer *listing, const char *id) {
