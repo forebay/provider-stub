@@ -35,7 +35,8 @@ add_library(provider_stub_objects OBJECT
     src/stub_rate_limit.c
     src/stub_replies.c
     src/stub_serve.c
-    src/stub_settings.c)
+    src/stub_settings.c
+    src/stub_text.c)
 target_include_directories(provider_stub_objects PUBLIC src ${forebay_library_SOURCE_DIR}/include)
 target_link_libraries(provider_stub_objects PUBLIC spisor_library naula Threads::Threads)
 set_target_properties(provider_stub_objects PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)

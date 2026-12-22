@@ -677,6 +677,72 @@ static void a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soones
     world_close(&world);
 }
 
+#define LONG_ID_BYTES 600
+
+/** An `a` and then e with an acute accent in two bytes, over and over, which a cut at an even length would halve. */
+static void fill_long_id(char id[LONG_ID_BYTES]) {
+    memset(id, 0, LONG_ID_BYTES);
+    id[0] = 'a';
+    for (size_t index = 1; index + 2 < LONG_ID_BYTES; index += 2) {
+        memcpy(id + index, "\xC3\xA9", 2);
+    }
+}
+
+static void store_account(const stub_world *world, const char *id) {
+    char text[LONG_ID_BYTES + 64];
+    snprintf(text, sizeof text, "{\"accounts\": [{\"id\": \"%s\"}]}", id);
+    write_store(world, text);
+}
+
+static void names_a_limited_account_whole_however_long_its_id(void) {
+    stub_world world;
+    forebay_provider_handle_answer answer;
+    char id[LONG_ID_BYTES];
+    char expected[LONG_ID_BYTES + 128];
+    fill_long_id(id);
+    world_open(&world, "{}");
+    store_account(&world, id);
+    limit_until_later(&world, "*");
+    CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
+    snprintf(expected, sizeof expected, "the stub account %s is rate limited until its reset", id);
+    expect_failure(&answer, 429, "FOREBAY_REPLY_RATE_LIMITED", expected, "a long id");
+    released(&world, &answer);
+    world_close(&world);
+}
+
+static void logs_a_failed_report_whole_however_long_the_id(void) {
+    stub_world world;
+    forebay_provider_handle_answer answer;
+    char id[LONG_ID_BYTES];
+    fill_long_id(id);
+    world_open(&world, "{}");
+    store_account(&world, id);
+    forebay_accounts_definition declining = *world.provider->hooks.accounts.service;
+    declining.report = malformed_report;
+    world.provider->hooks.accounts.service = &declining;
+    CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
+    CHECK(strstr(world.log, id) != NULL && strstr(world.log, "went: every number is not finite") != NULL);
+    released(&world, &answer);
+    world_close(&world);
+}
+
+static void writes_the_retry_after_of_a_reset_however_far(void) {
+    stub_world world;
+    forebay_provider_handle_answer answer;
+    char id[ID_BYTES];
+    char expected[400];
+    world_open(&world, "{\"rate_limit_account\": \"*\", \"rate_limit_until\": 1e300}");
+    world_login(&world, id, sizeof id);
+    CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
+    snprintf(expected, sizeof expected, "%.0f", 1e300 / 1000);
+    const char *seconds = header_of(answer.failure, "retry-after");
+    if (seconds == NULL || strcmp(seconds, expected) != 0) {
+        check_fail("a reset far ahead", "the retry-after is \"%s\"", seconds == NULL ? "(none)" : seconds);
+    }
+    released(&world, &answer);
+    world_close(&world);
+}
+
 /** What routing's `outcome`, which decides whether a proxy falls back, reads of a failure the stub answered. */
 static forebay_outcome_answer outcome_of(const forebay_ir_failure *failure) {
     const forebay_routing_definition *routing = forebay_routing_definition_of();
@@ -757,6 +823,9 @@ int main(void) {
     a_limit_leaves_the_503_to_an_account_cooling_on_an_error("stub-1@example.com");
     a_limit_leaves_the_503_to_an_account_cooling_on_an_error("*");
     a_limit_holds_no_account_that_is_disabled();
+    names_a_limited_account_whole_however_long_its_id();
+    logs_a_failed_report_whole_however_long_the_id();
+    writes_the_retry_after_of_a_reset_however_far();
     a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest("hybrid");
     a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest("round-robin");
     routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none();

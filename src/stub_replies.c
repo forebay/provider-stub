@@ -2,12 +2,12 @@
 
 #include <ctype.h>
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "cJSON.h"
 #include "forebay/reply.h"
 #include "spisor/allocation.h"
+#include "stub_text.h"
 
 #define CANNED_MESSAGE_ID "msg_stub_0001"
 #define CANNED_STOP_REASON "end_turn"
@@ -15,7 +15,6 @@
 #define INPUT_TOKENS 1
 #define OUTPUT_TOKENS 12
 #define EVENT_COUNT 6
-#define RETRY_AFTER_BYTES 32
 #define MILLISECONDS_PER_SECOND 1000.0
 
 typedef struct canned_response {
@@ -38,7 +37,7 @@ struct forebay_provider_stream {
 typedef struct stub_failure_block {
     forebay_ir_failure failure;
     forebay_pair headers[2];
-    char retry_after[RETRY_AFTER_BYTES];
+    char *retry_after;
     char *body;
 } stub_failure_block;
 
@@ -64,12 +63,7 @@ static int is_blank(const char *text) {
 /** "<text> (served by <model>)", a blank text read as BLANK_RESPONSE_TEXT; NULL out of memory. */
 static char *served_text(const char *model, const char *response_text) {
     const char *text = is_blank(response_text) ? BLANK_RESPONSE_TEXT : response_text;
-    size_t capacity = strlen(text) + strlen(model) + sizeof " (served by )";
-    char *served = spisor_memory_allocate(capacity);
-    if (served != NULL) {
-        snprintf(served, capacity, "%s (served by %s)", text, model);
-    }
-    return served;
+    return stub_text("%s (served by %s)", text, model);
 }
 
 forebay_ir_response *stub_canned_response(const char *model, const char *response_text) {
@@ -179,14 +173,20 @@ static char *body_of(uint32_t reply_kind, const char *message) {
     return text;
 }
 
-/** HTTP's `retry-after` takes whole seconds, so a wait is rounded up and a reset is never announced early. */
-static void add_retry_after(stub_failure_block *block, double milliseconds) {
-    snprintf(block->retry_after, sizeof block->retry_after, "%.0f", ceil(milliseconds / MILLISECONDS_PER_SECOND));
+/**
+ * HTTP's `retry-after` takes whole seconds, so a wait is rounded up and a reset is never announced early. 0 out of
+ * memory.
+ */
+static int add_retry_after(stub_failure_block *block, double milliseconds) {
+    block->retry_after = stub_text("%.0f", ceil(milliseconds / MILLISECONDS_PER_SECOND));
+    if (block->retry_after == NULL) {
+        return 0;
+    }
     block->headers[1].name = "retry-after";
     block->headers[1].value = block->retry_after;
-    block->failure.header_count = 2;
     block->failure.has_retry_after = 1;
     block->failure.retry_after_milliseconds = milliseconds;
+    return 1;
 }
 
 forebay_ir_failure *stub_failure(uint32_t status, uint32_t reply_kind, const char *message, stub_retry retry) {
@@ -195,8 +195,8 @@ forebay_ir_failure *stub_failure(uint32_t status, uint32_t reply_kind, const cha
         return NULL;
     }
     block->body = body_of(reply_kind, message);
-    if (block->body == NULL) {
-        spisor_memory_release(block);
+    if (block->body == NULL || (retry.known && !add_retry_after(block, retry.milliseconds))) {
+        stub_failure_release(&block->failure);
         return NULL;
     }
     block->headers[0].name = "content-type";
@@ -204,11 +204,8 @@ forebay_ir_failure *stub_failure(uint32_t status, uint32_t reply_kind, const cha
     block->failure.size = (uint32_t)sizeof block->failure;
     block->failure.status = status;
     block->failure.headers = block->headers;
-    block->failure.header_count = 1;
+    block->failure.header_count = retry.known ? 2 : 1;
     block->failure.body = block->body;
-    if (retry.known) {
-        add_retry_after(block, retry.milliseconds);
-    }
     return &block->failure;
 }
 
@@ -216,6 +213,7 @@ void stub_failure_release(const forebay_ir_failure *failure) {
     stub_failure_block *block = (stub_failure_block *)failure;
     if (block != NULL) {
         cJSON_free(block->body);
+        spisor_memory_release(block->retry_after);
         spisor_memory_release(block);
     }
 }

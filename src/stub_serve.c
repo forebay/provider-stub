@@ -1,6 +1,5 @@
 #include "stub_serve.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "forebay/reply.h"
@@ -9,6 +8,7 @@
 #include "stub_catalog.h"
 #include "stub_rate_limit.h"
 #include "stub_replies.h"
+#include "stub_text.h"
 
 #define FAIL_RATE_STATUS 529
 #define UNAVAILABLE_STATUS 503
@@ -20,7 +20,7 @@
 #define NO_ACCOUNT_MESSAGE "no stub account can serve: add one with the login action"
 #define NOT_SERVED_PREFIX "provider-stub could not serve the request: "
 #define NOT_REPORTED_FORMAT "provider-stub could not report how a request on %s went: %s"
-#define LINE_BYTES 512
+#define NOT_REPORTED_MESSAGE "provider-stub could not report how a request went: out of memory"
 
 /** One request being served: what it reads, and the claim it made. */
 typedef struct serving {
@@ -40,14 +40,8 @@ static spisor_status answer_thrown(forebay_provider_handle_answer *answer, const
     if (!spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
         return SPISOR_OK;
     }
-    size_t capacity = strlen(prefix) + strlen(detail) + 1;
-    char *message = spisor_memory_allocate(capacity);
-    if (message == NULL) {
-        return SPISOR_OUT_OF_MEMORY;
-    }
-    snprintf(message, capacity, "%s%s", prefix, detail);
-    answer->message = message;
-    return SPISOR_OK;
+    answer->message = stub_text("%s%s", prefix, detail);
+    return answer->message == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
 static spisor_status answer_failure(forebay_provider_handle_answer *answer, uint32_t status, uint32_t reply_kind,
@@ -77,10 +71,10 @@ static void reported(const serving *request, uint32_t outcome, int has_reset_at,
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = stub_accounts_report(&hooks->accounts, &report, &refusal);
     if (status != SPISOR_OK) {
-        char line[LINE_BYTES];
-        snprintf(line, sizeof line, NOT_REPORTED_FORMAT, request->claim.id,
-                 status == SPISOR_OUT_OF_MEMORY ? "out of memory" : declined_because(&refusal));
-        logged(hooks, STUB_LOG_WARNING, line);
+        char *line = stub_text(NOT_REPORTED_FORMAT, request->claim.id,
+                               status == SPISOR_OUT_OF_MEMORY ? "out of memory" : declined_because(&refusal));
+        logged(hooks, STUB_LOG_WARNING, line == NULL ? NOT_REPORTED_MESSAGE : line);
+        spisor_memory_release(line);
     }
     spisor_refusal_release(&refusal);
 }
@@ -131,10 +125,15 @@ static spisor_status nobody_available(serving *request, spisor_refusal *refusal)
 static spisor_status limited(serving *request) {
     double reset_at = request->settings.rate_limit_until;
     stub_retry retry = {1, reset_at - request->now};
-    char message[LINE_BYTES];
-    snprintf(message, sizeof message, LIMITED_FORMAT, request->claim.id);
+    char *message = stub_text(LIMITED_FORMAT, request->claim.id);
+    if (message == NULL) {
+        return SPISOR_OUT_OF_MEMORY;
+    }
     reported(request, FOREBAY_ACCOUNTS_RATE_LIMITED, 1, reset_at);
-    return answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, message, retry);
+    spisor_status status =
+        answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, message, retry);
+    spisor_memory_release(message);
+    return status;
 }
 
 static int rolled_failure(const serving *request) {

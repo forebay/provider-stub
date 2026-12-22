@@ -1,12 +1,10 @@
 #include "stub_settings.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "forebay/accounts.h"
 #include "spisor/allocation.h"
-
-#define REFUSAL_FORMAT "the %s setting of provider-stub %s%s"
+#include "stub_text.h"
 
 typedef struct strategy_name {
     const char *name;
@@ -21,11 +19,7 @@ static const strategy_name STRATEGIES[] = {
 
 /** Sets `*refusal` to "the <key> setting of provider-stub <ending><value>", NULL when memory ran out; answers 0. */
 static int refused(char **refusal, const char *key, const char *ending, const char *value) {
-    size_t capacity = sizeof REFUSAL_FORMAT + strlen(key) + strlen(ending) + strlen(value);
-    *refusal = spisor_memory_allocate(capacity);
-    if (*refusal != NULL) {
-        snprintf(*refusal, capacity, REFUSAL_FORMAT, key, ending, value);
-    }
+    *refusal = stub_text("the %s setting of provider-stub %s%s", key, ending, value);
     return 0;
 }
 
