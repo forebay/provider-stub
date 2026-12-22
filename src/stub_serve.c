@@ -205,6 +205,13 @@ static spisor_status served_with_settings(serving *request) {
     return status;
 }
 
+static spisor_status empty_unless_ok(spisor_status status, forebay_provider_handle_answer *answer) {
+    if (status != SPISOR_OK) {
+        stub_serve_release(answer);
+    }
+    return status;
+}
+
 spisor_status stub_serve(const stub_provider *provider, const stub_call *call,
                          const forebay_provider_handle_argument *argument, forebay_provider_handle_answer *answer) {
     serving request;
@@ -223,10 +230,11 @@ spisor_status stub_serve(const stub_provider *provider, const stub_call *call,
         status = answer_thrown(answer, NOT_SERVED_PREFIX, refusal);
     }
     spisor_memory_release(refusal);
-    if (status != SPISOR_OK) {
-        stub_serve_release(answer);
-    }
-    return status;
+    return empty_unless_ok(status, answer);
+}
+
+spisor_status stub_serve_ended(forebay_provider_handle_answer *answer) {
+    return empty_unless_ok(answer_thrown(answer, "", STUB_ENDED_MESSAGE), answer);
 }
 
 void stub_serve_release(forebay_provider_handle_answer *answer) {

@@ -8,7 +8,12 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 - `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config` and the folder
   `weivel.paths` gives the plugin, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and
-  registers the methods `provider-stub:accounts` that the `login` and `accounts` actions call.
+  registers the methods `provider-stub:accounts` that the `login` and `accounts` actions call. Deactivation cancels
+  the calls still running, waits until each has returned and then frees the store's paths; no call reaches the host
+  after it. The provider and the methods, a few hundred bytes, stay until the library is unloaded, since the host
+  releases answers and streams through the provider's definition after the deactivation. Each activation makes its own,
+  so a second one in the same process shares nothing with the first, and whoever still calls the first is told that it
+  ended.
 - `src/stub_provider.c`: the contract. `models` offers the stub models only while the store holds an enabled account;
   `handle` registers its token, serves the request (`src/stub_serve.c`) and forgets the token; `next` hands out the
   stream's events one at a time; `cancel` ends the call its token names, and a token it does not know does nothing.
@@ -16,8 +21,8 @@ without reaching any real upstream. It names no vendor: its failures are forebay
   limit when `src/stub_rate_limit.c` says it names the account, rolls `fail_rate`,
   waits `latency_ms` and answers the canned reply or its six stream events, reporting the outcome to `accounts`. A
   setting it cannot read or a claim `accounts` refuses answers THROWN with the reason.
-- `src/stub_calls.c`: the calls running now, by token, under one lock, and the wait a cancellation ends from another
-  thread.
+- `src/stub_calls.c`: the calls running now, by token, under one lock, the wait a cancellation ends from another
+  thread, and the close that lets no further call in and waits for the running ones.
 - `src/stub_accounts.c` and `src/plugin_actions.c`: `login` adds `stub-<n>@example.com`, making the store's folder
   first, and answers `{"added": <id>}`; `accounts` answers `{"accounts": [{"id", "enabled"}, ...]}`.
 - `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_clock.c`: the
@@ -34,6 +39,7 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 | every account cooling | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
 | the `fail_rate` roll | FAILURE 529, `FOREBAY_REPLY_PROVIDER_FAILURE`, "Stub overloaded (fail_rate)", at once, before the latency wait, reported to `accounts` as an error, which cools the account for a short jittered while |
 | cancelled during the wait | THROWN, "provider-stub's call was cancelled before it was served", also logged |
+| called after the deactivation | THROWN, "provider-stub was deactivated and serves no more calls", at once; `models` answers REFUSED and an action fails with the same text |
 | a setting or a claim refused | THROWN, "provider-stub could not serve the request: <why>" |
 | otherwise | RESPONSE, or STREAM when the request asks for one or `streaming` forces it: the text "<response_text> (served by <model>)", a blank text as "stub response", the model the request names or `stub-model` |
 
@@ -76,6 +82,8 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
   sets; cancellation runs from a second thread; and routing's `outcome` reads the 429 as a rate limit with its reset
   and the 503 as none.
 - `actions_test` calls the `provider-stub:accounts` methods.
+- `plugin_test` activates and deactivates the plugin's own entry on a host of the test's: under calls still running,
+  under answers and a stream still held, with calls that come after it, and again in the same process.
 - `stub_proof_test` runs through the real host on `spisor/library`'s host proof kit: a loader requiring the built stub
   and a test-only C plugin consuming `forebay.provider` (`test/caller_plugin.c`), both in the c-host layer beside the
   built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of

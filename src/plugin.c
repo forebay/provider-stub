@@ -2,7 +2,7 @@
  * @file
  * The plugin's entry on weivel/c's layer. Activation finds forebay-library's `accounts`, the host's config and the
  * plugin's folder, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and registers the
- * methods `provider-stub:accounts`; deactivation frees what the activation made.
+ * methods `provider-stub:accounts`; deactivation ends the calls still running, waits for them and frees what they read.
  */
 
 #include <string.h>
@@ -12,6 +12,7 @@
 
 #include "plugin_actions.h"
 #include "plugin_config.h"
+#include "plugin_unload.h"
 #include "spisor/allocation.h"
 #include "spisor/mutex.h"
 #include "spisor/path.h"
@@ -30,10 +31,18 @@
 #define ACCOUNTS_SERVICE "accounts"
 #define ACTIONS_SERVICE "provider-stub:accounts"
 #define STORE_FILE "accounts.json"
-#define MOST_ACTIVATIONS 8
 
-/** One activation: its context, the folder and store it keeps accounts in, the provider and the actions. */
+/**
+ * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the provider and the
+ * actions.
+ *
+ * @implNote An ended one keeps its provider, closed, and its actions until the library is unloaded, and no later
+ * activation takes their place: the host releases what the provider answered through its definition only after the
+ * deactivation, and a caller that still holds the definition or the methods is told so instead of reaching the next
+ * activation or freed memory. What stays is a few hundred bytes for each activation.
+ */
 typedef struct activation {
+    struct activation *next;
     weivel_c_context *context;
     char *folder;
     char *store;
@@ -41,18 +50,9 @@ typedef struct activation {
     plugin_actions actions;
 } activation;
 
-/** Every activation, its slots claimed and released under `activations_lock`, since scopes start on any thread. */
-static activation activations[MOST_ACTIVATIONS];
+/** Every activation that provided, ended ones among them, under `activations_lock`: scopes start on any thread. */
+static activation *activations;
 static spisor_mutex activations_lock = SPISOR_MUTEX_INIT;
-
-static activation *slot_of(const weivel_c_context *context) {
-    for (size_t index = 0; index < MOST_ACTIVATIONS; index++) {
-        if (activations[index].context == context) {
-            return &activations[index];
-        }
-    }
-    return NULL;
-}
 
 static void *service(weivel_c_context *context, const char *id) {
     void *found = NULL;
@@ -116,7 +116,7 @@ static int offer(activation *self, const char **why) {
         *why = "forebay.provider could not be provided";
         return 0;
     }
-    plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, stub_clock_now);
+    plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider->calls, stub_clock_now);
     if (weivel_c_context_register_methods(self->context, ACTIONS_SERVICE, &self->actions.methods, NULL, NULL,
                                           NULL) != WEIVEL_C_STATUS_OK) {
         *why = "the accounts actions could not be registered";
@@ -125,31 +125,83 @@ static int offer(activation *self, const char **why) {
     return 1;
 }
 
-static void forget(activation *self) {
-    stub_provider_close(self->provider);
+static void free_store_paths(activation *self) {
     spisor_memory_release(self->store);
     spisor_memory_release(self->folder);
-    memset(self, 0, sizeof *self);
+    self->store = NULL;
+    self->folder = NULL;
+}
+
+/** Frees an activation nobody outside holds anything of: one that provided nothing, or one past the unload. */
+static void discard(activation *self) {
+    free_store_paths(self);
+    stub_provider_free(self->provider);
+    spisor_memory_release(self);
+}
+
+static void keep(activation *self) {
+    spisor_mutex_lock(&activations_lock);
+    self->next = activations;
+    activations = self;
+    spisor_mutex_unlock(&activations_lock);
+}
+
+/** The running activation of `context`, marked ended so a later one there is told apart; NULL for none. */
+static activation *taken(const weivel_c_context *context) {
+    spisor_mutex_lock(&activations_lock);
+    activation *self = activations;
+    while (self != NULL && self->context != context) {
+        self = self->next;
+    }
+    if (self != NULL) {
+        self->context = NULL;
+    }
+    spisor_mutex_unlock(&activations_lock);
+    return self;
+}
+
+/** @implNote Outside `activations_lock`, since the wait for running calls must not hold up another scope. */
+static void end(const weivel_c_context *context) {
+    activation *self = taken(context);
+    if (self != NULL) {
+        stub_provider_close(self->provider);
+        free_store_paths(self);
+    }
+}
+
+void plugin_free_ended_activations(void) {
+    spisor_mutex_lock(&activations_lock);
+    for (activation **link = &activations; *link != NULL;) {
+        activation *self = *link;
+        if (self->context == NULL) {
+            *link = self->next;
+            discard(self);
+        } else {
+            link = &self->next;
+        }
+    }
+    spisor_mutex_unlock(&activations_lock);
 }
 
 static uint32_t activate(void *data, weivel_c_context *context, weivel_c_completion *completion, const char **reason) {
     (void)data;
     (void)completion;
-    uint32_t answer = WEIVEL_C_ENTRY_DONE;
-    spisor_mutex_lock(&activations_lock);
-    activation *self = slot_of(NULL);
+    activation *self = spisor_memory_allocate_zeroed(1, sizeof *self);
     if (self == NULL) {
-        *reason = "the plugin is activated in too many scopes at once";
-        answer = WEIVEL_C_ENTRY_FAILED;
-    } else {
-        self->context = context;
-        if (!find_store(self, reason) || !open_provider(self, reason) || !offer(self, reason)) {
-            forget(self);
-            answer = WEIVEL_C_ENTRY_FAILED;
-        }
+        *reason = "out of memory";
+        return WEIVEL_C_ENTRY_FAILED;
     }
-    spisor_mutex_unlock(&activations_lock);
-    return answer;
+    self->context = context;
+    if (!find_store(self, reason) || !open_provider(self, reason)) {
+        discard(self);
+        return WEIVEL_C_ENTRY_FAILED;
+    }
+    keep(self);
+    if (!offer(self, reason)) {
+        end(context);
+        return WEIVEL_C_ENTRY_FAILED;
+    }
+    return WEIVEL_C_ENTRY_DONE;
 }
 
 static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_completion *completion,
@@ -157,12 +209,7 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     (void)data;
     (void)completion;
     (void)reason;
-    spisor_mutex_lock(&activations_lock);
-    activation *self = slot_of(context);
-    if (self != NULL) {
-        forget(self);
-    }
-    spisor_mutex_unlock(&activations_lock);
+    end(context);
     return WEIVEL_C_ENTRY_DONE;
 }
 

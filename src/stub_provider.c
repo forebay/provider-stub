@@ -12,11 +12,8 @@
 #define MODELS_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_models_answer, storage)
 #define CANCEL_ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_cancel_argument, token)
 
-static spisor_status models(void *context, forebay_provider_models_answer *answer, spisor_refusal *refusal) {
-    const stub_provider *provider = context;
-    if (!SPISOR_IS_EMPTY_ANSWER(answer, MODELS_ANSWER_SHAPE)) {
-        return spisor_refuse_shape(refusal, "provider-stub's models");
-    }
+static spisor_status offered(const stub_provider *provider, forebay_provider_models_answer *answer,
+                             spisor_refusal *refusal) {
     stub_settings settings;
     char *unread = NULL;
     if (!stub_settings_read(&provider->hooks.settings, &settings, &unread)) {
@@ -33,6 +30,19 @@ static spisor_status models(void *context, forebay_provider_models_answer *answe
     return status;
 }
 
+static spisor_status models(void *context, forebay_provider_models_answer *answer, spisor_refusal *refusal) {
+    const stub_provider *provider = context;
+    if (!SPISOR_IS_EMPTY_ANSWER(answer, MODELS_ANSWER_SHAPE)) {
+        return spisor_refuse_shape(refusal, "provider-stub's models");
+    }
+    if (!stub_calls_enter(provider->calls)) {
+        return spisor_refuse(refusal, STUB_ENDED_MESSAGE, NULL);
+    }
+    spisor_status status = offered(provider, answer, refusal);
+    stub_calls_leave(provider->calls);
+    return status;
+}
+
 /** The token lies past the first shape, so an argument whose size does not reach it carries token 0. */
 static uint64_t token_of(const forebay_provider_handle_argument *argument) {
     return spisor_has_shape(argument->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_argument, token))
@@ -45,19 +55,29 @@ static int is_empty_handle_answer(const forebay_provider_handle_answer *answer) 
            answer->failure == NULL && answer->stream == NULL;
 }
 
-static spisor_status handle(void *context, const forebay_provider_handle_argument *argument,
-                            forebay_provider_handle_answer *answer, spisor_refusal *refusal) {
-    stub_provider *provider = context;
-    if (argument == NULL || !spisor_has_shape(argument->size, HANDLE_ARGUMENT_SHAPE) || argument->request == NULL ||
-        !is_empty_handle_answer(answer)) {
-        return spisor_refuse_shape(refusal, "provider-stub's handle");
-    }
+static spisor_status served(const stub_provider *provider, const forebay_provider_handle_argument *argument,
+                            forebay_provider_handle_answer *answer) {
     stub_call *call = stub_calls_begin(provider->calls, token_of(argument));
     if (call == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
     spisor_status status = stub_serve(provider, call, argument, answer);
     stub_calls_end(provider->calls, call);
+    return status;
+}
+
+static spisor_status handle(void *context, const forebay_provider_handle_argument *argument,
+                            forebay_provider_handle_answer *answer, spisor_refusal *refusal) {
+    const stub_provider *provider = context;
+    if (argument == NULL || !spisor_has_shape(argument->size, HANDLE_ARGUMENT_SHAPE) || argument->request == NULL ||
+        !is_empty_handle_answer(answer)) {
+        return spisor_refuse_shape(refusal, "provider-stub's handle");
+    }
+    if (!stub_calls_enter(provider->calls)) {
+        return stub_serve_ended(answer);
+    }
+    spisor_status status = served(provider, argument, answer);
+    stub_calls_leave(provider->calls);
     return status;
 }
 
@@ -131,6 +151,10 @@ stub_provider *stub_provider_open(const stub_hooks *hooks) {
 }
 
 void stub_provider_close(stub_provider *provider) {
+    stub_calls_close(provider->calls);
+}
+
+void stub_provider_free(stub_provider *provider) {
     if (provider != NULL) {
         stub_calls_free(provider->calls);
         spisor_memory_release(provider);

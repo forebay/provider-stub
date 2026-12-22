@@ -1,10 +1,12 @@
 #include "stub_calls.h"
 
+#include <stddef.h>
+
 #include "spisor/allocation.h"
 #include "spisor/mutex.h"
 #include "stub_clock.h"
 
-/** How often a wait looks whether its call was cancelled. */
+/** How often a wait looks whether what it waits for came. */
 #define WAIT_SLICE_MILLISECONDS 10
 
 struct stub_call {
@@ -16,6 +18,8 @@ struct stub_call {
 struct stub_calls {
     spisor_mutex lock;
     stub_call *newest;
+    size_t running;
+    int closed;
 };
 
 stub_calls *stub_calls_create(void) {
@@ -31,6 +35,44 @@ void stub_calls_free(stub_calls *calls) {
     spisor_memory_release(calls);
 }
 
+int stub_calls_enter(stub_calls *calls) {
+    spisor_mutex_lock(&calls->lock);
+    int entered = !calls->closed;
+    calls->running += (size_t)entered;
+    spisor_mutex_unlock(&calls->lock);
+    return entered;
+}
+
+void stub_calls_leave(stub_calls *calls) {
+    spisor_mutex_lock(&calls->lock);
+    calls->running--;
+    spisor_mutex_unlock(&calls->lock);
+}
+
+static void refuse_and_cancel_all(stub_calls *calls) {
+    spisor_mutex_lock(&calls->lock);
+    calls->closed = 1;
+    for (stub_call *call = calls->newest; call != NULL; call = call->next) {
+        call->cancelled = 1;
+    }
+    spisor_mutex_unlock(&calls->lock);
+}
+
+static int any_running(stub_calls *calls) {
+    spisor_mutex_lock(&calls->lock);
+    int running = calls->running > 0;
+    spisor_mutex_unlock(&calls->lock);
+    return running;
+}
+
+/** @implNote The wait has no bound, as the host's own for an idle provider: a call left behind reads freed memory. */
+void stub_calls_close(stub_calls *calls) {
+    refuse_and_cancel_all(calls);
+    while (any_running(calls)) {
+        stub_clock_pause(WAIT_SLICE_MILLISECONDS);
+    }
+}
+
 stub_call *stub_calls_begin(stub_calls *calls, uint64_t token) {
     stub_call *call = spisor_memory_allocate_zeroed(1, sizeof *call);
     if (call == NULL) {
@@ -38,6 +80,7 @@ stub_call *stub_calls_begin(stub_calls *calls, uint64_t token) {
     }
     call->token = token;
     spisor_mutex_lock(&calls->lock);
+    call->cancelled = calls->closed;
     call->next = calls->newest;
     calls->newest = call;
     spisor_mutex_unlock(&calls->lock);
