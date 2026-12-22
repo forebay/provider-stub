@@ -20,14 +20,17 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 - `src/stub_serve.c`: one request. It reads the settings, claims an account through `accounts`, answers the rate
   limit when `src/stub_rate_limit.c` says it names the account, rolls `fail_rate`,
   waits `latency_ms` and answers the canned reply or its six stream events, reporting the outcome to `accounts`. A
-  setting it cannot read or a claim `accounts` refuses answers THROWN with the reason.
+  setting it cannot read or a claim `accounts` refuses answers THROWN with the reason; memory running out is always
+  answered as OUT_OF_MEMORY, never as either.
 - `src/stub_calls.c`: the calls running now, by token, under one lock, the wait a cancellation ends from another
   thread, and the close that lets no further call in and waits for the running ones.
 - `src/stub_accounts.c` and `src/plugin_actions.c`: `login` adds `stub-<n>@example.com`, making the store's folder
   first, and answers `{"added": <id>}`; `accounts` answers `{"accounts": [{"id", "enabled"}, ...]}`.
-- `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_clock.c`: the
-  model list, the replies and failure bodies, the settings read through `weivel.config` at every call, the clock and
-  the dice.
+- `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_text.c`,
+  `src/stub_clock.c`: the model list, the replies and failure bodies, the settings read through `weivel.config` at
+  every call, texts made as long as they need to be, the system's time, the steady clock waits count on, and the dice.
+- `src/library_load.c`: installs cJSON's allocator when the library loads and frees at its unload what ended
+  activations kept.
 
 ## What it answers
 
@@ -41,13 +44,16 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 | cancelled during the wait | THROWN, "provider-stub's call was cancelled before it was served", also logged |
 | called after the deactivation | THROWN, "provider-stub was deactivated and serves no more calls", at once; `models` answers REFUSED and an action fails with the same text |
 | a setting or a claim refused | THROWN, "provider-stub could not serve the request: <why>" |
-| otherwise | RESPONSE, or STREAM when the request asks for one or `streaming` forces it: the text "<response_text> (served by <model>)", a blank text as "stub response", the model the request names or `stub-model` |
+| otherwise | RESPONSE, or STREAM when the request asks for one or `streaming` forces it: the text "<response_text> (served by <model>)", a text of nothing but blanks, JavaScript's `trim` deciding which, as "stub response", the model the request names or `stub-model` |
 
 A failure's body is JSON, `{"reply_kind": "<a forebay_reply_kind by its name in reply.h>", "message": "..."}`, with
 `content-type: application/json`, and with `retry-after` in whole seconds, rounded up, when the wait is known; the wait
-is also in the failure's `retry_after_milliseconds`. Routing falls back to a proxy's next chain entry on a 429 and on no
-other failure, so the rate limit is how a test proves a fallback from this provider to another within a request, and
-from a limited account to the next on the request after; the 503 ends the request with the stub's own answer. A
+is also in the failure's `retry_after_milliseconds`.
+
+Routing falls back to a proxy's next chain entry on a 429 and on no other FAILURE, and also on every THROWN, since such a
+call got no upstream response. So the rate limit is how a test proves a fallback from this provider to another within a
+request, and from a limited account to the next on the request after; the 503 and the 529 end the request with the
+stub's own answer, while a setting the stub cannot read, a refused claim or a deactivation makes the next entry serve. A
 stream already handed back is not ended by a cancellation of its token.
 
 ## Settings
@@ -62,7 +68,12 @@ stream already handed back is not ended by a cancellation of its token.
 | `fail_rate` | 0 | the chance, from 0 to 1, that a request answers the 529 |
 | `streaming` | null | null follows the request; true or false forces a stream or a whole reply |
 | `rate_limit_account` | empty | the account id the stub answers rate limited, `*` for each account it claims, in turn, empty for none |
-| `rate_limit_until` | 0 | when that limit resets, in milliseconds since the Unix epoch; from then on the stub serves again |
+| `rate_limit_until` | 0 | when that limit resets, in milliseconds since the Unix epoch; an account it has answered for serves again from then on |
+
+`accounts` keeps the reset an account was reported with and never shortens a cooldown, so clearing the limit, naming
+another account or setting an earlier reset does not free an account the limit already answered for: it stays unavailable
+until the reset it was reported with, and once the limit no longer runs or no longer names it the stub answers the 503.
+To have it serve before that, add another account with the login action or start from a fresh store.
 
 ## Building and testing
 
@@ -82,6 +93,10 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
   sets; cancellation runs from a second thread; and routing's `outcome` reads the 429 as a rate limit with its reset
   and the 503 as none.
 - `actions_test` calls the `provider-stub:accounts` methods.
+- `calls_test` runs the wait alone, on a clock of its own, while the system's time is set back and forward.
+- `out_of_memory_test` fails every allocation of the activation, `models`, every kind of `handle` answer and both
+  actions, one alone and with every later one: each answers out of memory or what it answers otherwise, leaves nothing
+  behind and an empty answer.
 - `plugin_test` activates and deactivates the plugin's own entry on a host of the test's: under calls still running,
   under answers and a stream still held, with calls that come after it, and again in the same process.
 - `stub_proof_test` runs through the real host on `spisor/library`'s host proof kit: a loader requiring the built stub
@@ -107,6 +122,8 @@ Rename every identifier that says `provider-stub` or `stub`:
 - `src/stub_catalog.h`: `STUB_PROVIDER_NAME`, `STUB_DEFAULT_MODEL_ID`; `src/stub_catalog.c`: `NAMED_MODELS` and the
   `stub-<n>` and `Stub <n>` names past them.
 - `src/stub_serve.c` and `src/stub_serve.h`: the messages, `STUB_CANCELLED_MESSAGE` among them.
+- `src/stub_provider.c`: the names its refusals give the operations, `provider-stub's models`, `provider-stub's handle`
+  and `provider-stub's cancel`. `src/stub_calls.h`: `STUB_ENDED_MESSAGE`.
 - `src/stub_settings.c`: the `setting of provider-stub` refusal text.
 - `src/stub_replies.c`: `CANNED_MESSAGE_ID` (`msg_stub_0001`) and `BLANK_RESPONSE_TEXT`.
 - `src/stub_accounts.c`: the `stub-<n>@example.com` account names.
