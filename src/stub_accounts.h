@@ -29,6 +29,13 @@ typedef struct stub_report {
 spisor_status stub_accounts_any_enabled(const stub_accounts *accounts, int *any, spisor_refusal *refusal);
 
 /**
+ * Whether an enabled account is cooling at `now` because it was reported rate limited into `*any`: the one of id `id`,
+ * or any when `id` is NULL. One cooling after an error is not.
+ */
+spisor_status stub_accounts_any_rate_limited(const stub_accounts *accounts, const char *id, double now, int *any,
+                                             spisor_refusal *refusal);
+
+/**
  * Adds the next demo account, `stub-<n>@example.com` enabled, making the store's folder first, and builds
  * `{"added": <id>}` into the empty `answer`.
  */

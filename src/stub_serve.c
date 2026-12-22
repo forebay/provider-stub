@@ -15,7 +15,7 @@
 #define RATE_LIMITED_STATUS 429
 #define FAIL_RATE_MESSAGE "Stub overloaded (fail_rate)"
 #define ALL_COOLING_MESSAGE "every stub account is cooling down"
-#define ALL_LIMITED_MESSAGE "every stub account is rate limited"
+#define NONE_LEFT_MESSAGE "no stub account is available: at least one is rate limited"
 #define LIMITED_FORMAT "the stub account %s is rate limited until its reset"
 #define NO_ACCOUNT_MESSAGE "no stub account can serve: add one with the login action"
 #define NOT_SERVED_PREFIX "provider-stub could not serve the request: "
@@ -100,13 +100,22 @@ static spisor_status unavailable(serving *request) {
 }
 
 /**
- * While the stub's own limit runs and nobody is available, it is the limit that holds every account, so the answer is
- * the rate limit with the soonest reset, on which a proxy falls back to its next provider as it would not on a 503.
+ * With the stub's own limit holding an account and no other available, the answer is the rate limit with the wait
+ * until the soonest frees, on which a proxy falls back to its next provider as it would not on a 503.
  */
-static spisor_status all_limited(serving *request) {
+static spisor_status limit_leaves_none(serving *request) {
     stub_retry retry = retry_of_claim(request);
-    return answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, ALL_LIMITED_MESSAGE,
-                          retry);
+    return answer_failure(request->answer, RATE_LIMITED_STATUS, FOREBAY_REPLY_RATE_LIMITED, NONE_LEFT_MESSAGE, retry);
+}
+
+static spisor_status nobody_available(serving *request, spisor_refusal *refusal) {
+    int holds = 0;
+    spisor_status status = stub_rate_limit_holds(&request->settings, &request->provider->hooks.accounts, request->now,
+                                                 &holds, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    return holds ? limit_leaves_none(request) : unavailable(request);
 }
 
 /** The claimed account answers the limit, as an upstream would, and the pool hears it limited until the reset. */
@@ -171,9 +180,9 @@ static spisor_status canned(serving *request) {
     return answer->response == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-static spisor_status served_on_claim(serving *request) {
+static spisor_status served_on_claim(serving *request, spisor_refusal *refusal) {
     if (!claimed_one_available(&request->claim)) {
-        return stub_rate_limit_running(&request->settings, request->now) ? all_limited(request) : unavailable(request);
+        return nobody_available(request, refusal);
     }
     if (stub_rate_limit_limits(&request->settings, request->claim.id, request->now)) {
         return limited(request);
@@ -195,8 +204,9 @@ static spisor_status served_with_settings(serving *request) {
     spisor_status status =
         stub_accounts_acquire(accounts, request->settings.strategy, request->now, &request->claim, &refusal);
     if (status == SPISOR_OK) {
-        status = served_on_claim(request);
-    } else if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
+        status = served_on_claim(request, &refusal);
+    }
+    if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
         status = answer_thrown(request->answer, NOT_SERVED_PREFIX,
                                refusal.detail == NULL ? "the accounts service refused the claim" : refusal.detail);
     }
