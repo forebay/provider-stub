@@ -182,9 +182,9 @@ static void expect_action_refused(host_world *world, const char *plugin, const c
 }
 
 /**
- * A provider reaches only the consumers of its own layer: the caller in the stub's c layer finds it, and the host
- * refuses to start the same caller's layer in a second language, a program of its own as a TypeScript proxy's is,
- * since only the c layer provides what it consumes.
+ * An action starts one layer alone, so the caller in the stub's c layer finds it, and the host refuses to start the same
+ * caller's layer in a second language, a program of its own as a TypeScript proxy's is. A launch starts both layers and
+ * carries the calls between them, which spisor/library's host_crossing_proof_test and claude-code-loader prove.
  */
 static void a_caller_in_another_language_is_refused_its_layer(void) {
     host_world world;
@@ -192,7 +192,7 @@ static void a_caller_in_another_language_is_refused_its_layer(void) {
     expect_action(&world, CALLER, "count", "1 providers");
     expect_action_refused(&world, SECOND_CALLER, "count",
                           SECOND_CALLER " (" SECOND_LANGUAGE ") consumes forebay.provider, which only " STUB
-                          " (c) provides, and a layer runs plugins of one language");
+                          " (c) provides, and a start that runs one layer alone carries no call between layers");
     finish_world(&world);
 }
 

@@ -108,8 +108,9 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
   built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of
   `spisor-host action`: the stub's `login` and `accounts`, and the caller's `models`, a plain and a streamed `handle`,
   a cancel from another thread during the latency wait and while a stream's `next` waits, and the first of two accounts
-  limited: its request answers the 429 and the next is served by the second. A second caller in another language is refused its layer's start, since a
-  layer runs plugins of one language and only the c layer provides `forebay.provider`.
+  limited: its request answers the 429 and the next is served by the second. A second caller in another language is
+  refused, since an action starts one layer alone and only the c layer provides `forebay.provider`; a launch starts both
+  and carries the calls between them.
 
 ## Start from this template
 
