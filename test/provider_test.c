@@ -482,6 +482,29 @@ static const char *claimed_last(const stub_world *world) {
     return id;
 }
 
+#define TICK_MILLISECONDS 1000.0
+
+/** A clock that moves on at every read, as one does over a latency wait. */
+static double ticking_now(void) {
+    world_clock += TICK_MILLISECONDS;
+    return world_clock;
+}
+
+static void records_a_success_when_the_call_finished_and_not_when_it_claimed(void) {
+    stub_world world;
+    forebay_provider_handle_answer served;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    world.provider->hooks.now = ticking_now;
+    double claimed_at = world_clock + TICK_MILLISECONDS;
+    CHECK(handled(&world, 1, 0, &served) == SPISOR_OK);
+    expect_response(&served, DEFAULT_TEXT, "a call with a moving clock");
+    CHECK(last_used(&world, id) == claimed_at + TICK_MILLISECONDS);
+    released(&world, &served);
+    world_close(&world);
+}
+
 static void a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next(void) {
     stub_world world;
     forebay_provider_handle_answer limited;
@@ -695,6 +718,7 @@ int main(void) {
     answers_a_cancel_of_a_token_it_does_not_know_and_changes_nothing();
     cancels_only_the_call_its_token_names_when_two_run_together();
     leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_after();
+    records_a_success_when_the_call_finished_and_not_when_it_claimed();
     a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next();
     each_account_in_turn_answers_429_and_then_the_soonest_reset();
     serves_again_once_the_reset_has_passed();
