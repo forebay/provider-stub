@@ -1,6 +1,5 @@
 #include "stub_replies.h"
 
-#include <ctype.h>
 #include <math.h>
 #include <string.h>
 
@@ -51,13 +50,32 @@ static forebay_ir_usage usage_of(uint64_t output_tokens) {
     return usage;
 }
 
-static int is_blank(const char *text) {
-    for (; *text != '\0'; text++) {
-        if (!isspace((unsigned char)*text)) {
-            return 0;
+/** The characters JavaScript's `trim` takes from a text's ends, in UTF-8: its white space and its line ends. */
+static const char *const BLANKS[] = {
+    "\t",           "\n",           "\v",           "\f",           "\r",           " ",
+    "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82", "\xE2\x80\x83",
+    "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89",
+    "\xE2\x80\x8A", "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80",
+    "\xEF\xBB\xBF",
+};
+
+/** The bytes of the blank `text` begins with, 0 when it begins with none. */
+static size_t leading_blank(const char *text) {
+    for (size_t index = 0; index < sizeof BLANKS / sizeof BLANKS[0]; index++) {
+        size_t length = strlen(BLANKS[index]);
+        if (strncmp(text, BLANKS[index], length) == 0) {
+            return length;
         }
     }
-    return 1;
+    return 0;
+}
+
+static int is_blank(const char *text) {
+    size_t blank;
+    while ((blank = leading_blank(text)) > 0) {
+        text += blank;
+    }
+    return *text == '\0';
 }
 
 /** "<text> (served by <model>)", a blank text read as BLANK_RESPONSE_TEXT; NULL out of memory. */

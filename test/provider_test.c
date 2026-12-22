@@ -14,6 +14,7 @@
 #include "threads.h"
 
 #define DEFAULT_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
+#define BLANK_TEXT "stub response (served by stub-model)"
 #define LONG_LATENCY 30000
 #define ID_BYTES 64
 
@@ -262,14 +263,16 @@ static void answers_a_plain_reply_with_the_canned_text(void) {
     world_close(&world);
 }
 
-static void answers_a_blank_response_text_with_the_stub_response(void) {
+static void answers_a_response_text_with(const char *escaped, const char *expected) {
     stub_world world;
     forebay_provider_handle_answer answer;
+    char settings[256];
     char id[ID_BYTES];
-    world_open(&world, "{\"response_text\": \"  \"}");
+    snprintf(settings, sizeof settings, "{\"response_text\": \"%s\"}", escaped);
+    world_open(&world, settings);
     world_login(&world, id, sizeof id);
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
-    expect_response(&answer, "stub response (served by stub-model)", "a blank text");
+    expect_response(&answer, expected, escaped);
     released(&world, &answer);
     world_close(&world);
 }
@@ -805,7 +808,13 @@ int main(void) {
     answers_thrown_when_the_accounts_service_refuses_the_claim();
     logs_why_a_report_was_declined_and_answers_still();
     answers_a_plain_reply_with_the_canned_text();
-    answers_a_blank_response_text_with_the_stub_response();
+    answers_a_response_text_with("", BLANK_TEXT);
+    answers_a_response_text_with(" \\t\\n\\u000b\\f\\r", BLANK_TEXT);
+    answers_a_response_text_with("\\u00a0\\u1680\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006", BLANK_TEXT);
+    answers_a_response_text_with("\\u2007\\u2008\\u2009\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff", BLANK_TEXT);
+    answers_a_response_text_with("\\u200b", "\xE2\x80\x8B (served by stub-model)");
+    answers_a_response_text_with("\\u0085", "\xC2\x85 (served by stub-model)");
+    answers_a_response_text_with("\\u00a0hi ", "\xC2\xA0hi  (served by stub-model)");
     answers_a_streamed_reply_as_the_six_events_of_a_text_message();
     follows_the_streaming_setting_over_the_request();
     ends_a_call_early_when_it_is_cancelled_during_the_latency_wait();
