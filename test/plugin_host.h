@@ -39,6 +39,8 @@ typedef struct plugin_host {
     const forebay_provider_definition *provided;
     const weivel_c_methods *methods;
     int refuses_methods;
+    /** The one reach into the host that runs out of memory: a service's id, "folder", "provide" or "register". */
+    const char *out_of_memory_at;
     spisor_mutex lock;
     unsigned listing_milliseconds;
     int listings_running;
@@ -48,33 +50,37 @@ typedef struct plugin_host {
 
 static plugin_host host;
 
-static void host_reached(void) {
+static inline int host_runs_out_at(const char *reach) {
+    return host.out_of_memory_at != NULL && strcmp(host.out_of_memory_at, reach) == 0;
+}
+
+static inline void host_reached(void) {
     spisor_mutex_lock(&host.lock);
     host.reaches++;
     spisor_mutex_unlock(&host.lock);
 }
 
-static int host_reaches(void) {
+static inline int host_reaches(void) {
     spisor_mutex_lock(&host.lock);
     int reaches = host.reaches;
     spisor_mutex_unlock(&host.lock);
     return reaches;
 }
 
-static void host_listing(int change) {
+static inline void host_listing(int change) {
     spisor_mutex_lock(&host.lock);
     host.listings_running += change;
     spisor_mutex_unlock(&host.lock);
 }
 
-static int host_listings_running(void) {
+static inline int host_listings_running(void) {
     spisor_mutex_lock(&host.lock);
     int running = host.listings_running;
     spisor_mutex_unlock(&host.lock);
     return running;
 }
 
-static spisor_status host_list(void *context, const forebay_accounts_list_argument *argument,
+static inline spisor_status host_list(void *context, const forebay_accounts_list_argument *argument,
                                forebay_accounts_list_answer *answer, spisor_refusal *refusal) {
     const forebay_accounts_definition *accounts = forebay_accounts_definition_of();
     host_reached();
@@ -85,13 +91,13 @@ static spisor_status host_list(void *context, const forebay_accounts_list_argume
     return status;
 }
 
-static weivel_status host_plugin_folder(void *context, const char **directory) {
+static inline weivel_status host_plugin_folder(void *context, const char **directory) {
     (void)context;
-    *directory = host.folder;
-    return WEIVEL_STATUS_OK;
+    *directory = host_runs_out_at("folder") ? NULL : host.folder;
+    return *directory != NULL ? WEIVEL_STATUS_OK : WEIVEL_STATUS_OUT_OF_MEMORY;
 }
 
-static weivel_status host_get_tree(void *context, const char *key, weivel_standard_value_tree *tree,
+static inline weivel_status host_get_tree(void *context, const char *key, weivel_standard_value_tree *tree,
                                    weivel_standard_service_refusal *refusal) {
     (void)context;
     (void)refusal;
@@ -109,7 +115,7 @@ static weivel_status host_get_tree(void *context, const char *key, weivel_standa
     return WEIVEL_STATUS_OK;
 }
 
-static void host_release_tree(void *context, weivel_standard_value_tree *tree) {
+static inline void host_release_tree(void *context, weivel_standard_value_tree *tree) {
     (void)context;
     spisor_value_tree built = SPISOR_INIT(spisor_value_tree);
     memcpy(&built.root, &tree->root, sizeof built.root);
@@ -122,6 +128,10 @@ weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const ch
                                              weivel_c_refusal *refusal) {
     (void)context;
     (void)refusal;
+    if (host_runs_out_at(id)) {
+        *service = NULL;
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
     *service = strcmp(id, "accounts") == 0                        ? (void *)&host.accounts
                : strcmp(id, WEIVEL_STANDARD_SERVICE_PATHS) == 0  ? (void *)&host.paths
                : strcmp(id, WEIVEL_STANDARD_SERVICE_CONFIG) == 0 ? (void *)&host.config
@@ -147,7 +157,7 @@ weivel_c_status weivel_c_context_provide_capability(weivel_c_context *context, c
     (void)handle;
     (void)refusal;
     host.provided = implementation;
-    return WEIVEL_C_STATUS_OK;
+    return host_runs_out_at("provide") ? WEIVEL_C_STATUS_OUT_OF_MEMORY : WEIVEL_C_STATUS_OK;
 }
 
 weivel_c_status weivel_c_context_register_methods(weivel_c_context *context, const char *id,
@@ -160,10 +170,13 @@ weivel_c_status weivel_c_context_register_methods(weivel_c_context *context, con
     (void)handle;
     (void)refusal;
     host.methods = methods;
+    if (host_runs_out_at("register")) {
+        return WEIVEL_C_STATUS_OUT_OF_MEMORY;
+    }
     return host.refuses_methods ? WEIVEL_C_STATUS_FAILED : WEIVEL_C_STATUS_OK;
 }
 
-static void host_open(const char *overrides) {
+static inline void host_open(const char *overrides) {
     memset(&host, 0, sizeof host);
     spisor_mutex unheld = SPISOR_MUTEX_INIT;
     host.lock = unheld;
@@ -181,28 +194,28 @@ static void host_open(const char *overrides) {
     CHECK(weivel_c_plugin_entry(&host.entry) == WEIVEL_C_STATUS_OK);
 }
 
-static void host_close(void) {
+static inline void host_close(void) {
     cJSON_Delete(host.settings);
     host.settings = NULL;
 }
 
 /** A context's address stands for a scope; the plugin hands it back and never reads it. */
-static weivel_c_context *host_scope(size_t index) {
+static inline weivel_c_context *host_scope(size_t index) {
     static char scopes[2];
     return (weivel_c_context *)&scopes[index];
 }
 
-static uint32_t host_activate(size_t scope, const char **why) {
+static inline uint32_t host_activate(size_t scope, const char **why) {
     return host.entry.activate(host.entry.data, host_scope(scope), NULL, why);
 }
 
-static void host_deactivate(size_t scope) {
+static inline void host_deactivate(size_t scope) {
     const char *why = NULL;
     CHECK(host.entry.deactivate(host.entry.data, host_scope(scope), NULL, &why) == WEIVEL_C_ENTRY_DONE);
 }
 
 /** Calls the method `name` of the methods registered last; the answer is released with host_release_method. */
-static weivel_c_status host_call(const weivel_c_methods *methods, const char *name,
+static inline weivel_c_status host_call(const weivel_c_methods *methods, const char *name,
                                  weivel_c_operation_answer *answer) {
     weivel_standard_value none;
     memset(&none, 0, sizeof none);
@@ -217,7 +230,7 @@ static weivel_c_status host_call(const weivel_c_methods *methods, const char *na
     return WEIVEL_C_STATUS_NONE;
 }
 
-static void host_release_method(weivel_c_operation_answer *answer) {
+static inline void host_release_method(weivel_c_operation_answer *answer) {
     if (answer->release != NULL) {
         answer->release(answer->release_data, answer);
     }

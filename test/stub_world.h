@@ -51,10 +51,10 @@ static inline void world_log(void *data, stub_log_level level, const char *line)
              line);
 }
 
-static inline int world_read_setting(void *data, const char *key, spisor_value_tree *tree) {
+static inline spisor_status world_read_setting(void *data, const char *key, spisor_value_tree *tree) {
     const stub_world *world = data;
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(world->settings, key);
-    return value == NULL || spisor_value_of_json(value, tree) == SPISOR_OK;
+    return value == NULL ? SPISOR_OK : spisor_value_of_json(value, tree);
 }
 
 /** Lays `overrides`, a JSON object's text, over the world's settings. */

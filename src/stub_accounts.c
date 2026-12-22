@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "spisor/allocation.h"
+#include "spisor/definition.h"
 #include "spisor/file.h"
 
 #define ACCOUNT_ID_BYTES 64
@@ -12,11 +13,11 @@
 /** The `cooldownReason` the accounts service stores for a rate limit without a lane, which every report here is. */
 #define RATE_LIMITED_REASON "rate limited"
 
-/** Answers `status`, a refusal the service filled moved into `refusal` as spisor_refuse's own. */
+/** Answers `status`, why the service declined, refused or malformed, moved into `refusal` as spisor_refuse's own. */
 static spisor_status relayed(const forebay_accounts_definition *service, spisor_status status,
                              spisor_refusal *service_refusal, spisor_refusal *refusal) {
-    if (status == SPISOR_REFUSED) {
-        status = spisor_refuse(refusal, service_refusal->detail, service_refusal->fix);
+    if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
+        status = spisor_refuse_as(refusal, status, service_refusal->detail, service_refusal->fix);
     }
     service->release_refusal(service->context, service_refusal);
     return status;
@@ -132,6 +133,14 @@ static spisor_status upserted(const stub_accounts *accounts, const char *id, dou
     return relayed(accounts->service, status, &service_refusal, refusal);
 }
 
+static spisor_status folder_made(const stub_accounts *accounts, spisor_refusal *refusal) {
+    spisor_status status = spisor_make_directories(accounts->folder);
+    if (status == SPISOR_OK || status == SPISOR_OUT_OF_MEMORY) {
+        return status;
+    }
+    return spisor_refuse(refusal, "the plugin's folder for its accounts store cannot be made", NULL);
+}
+
 static spisor_status added_answer(const char *id, spisor_value_tree *answer) {
     spisor_entry members[] = {entry_of("added", text_value(id))};
     spisor_value added = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, 1};
@@ -147,8 +156,8 @@ spisor_status stub_accounts_login(const stub_accounts *accounts, double now, spi
         next_account_id(&listing, id);
     }
     accounts->service->release_list_answer(accounts->service->context, &listing);
-    if (status == SPISOR_OK && spisor_make_directories(accounts->folder) != SPISOR_OK) {
-        status = spisor_refuse(refusal, "the plugin's folder for its accounts store cannot be made", NULL);
+    if (status == SPISOR_OK) {
+        status = folder_made(accounts, refusal);
     }
     if (status == SPISOR_OK) {
         status = upserted(accounts, id, now, refusal);

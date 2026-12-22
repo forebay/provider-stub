@@ -2,9 +2,9 @@ spisor_bound_tests()
 
 set(provider_stub_spisor_test_directory ${spisor_library_SOURCE_DIR}/test)
 
-function(provider_stub_test name)
+function(provider_stub_test_with name allocator)
     add_executable(${name} ${name}.c ${ARGN})
-    target_link_libraries(${name} PRIVATE provider_stub_objects forebay_objects spisor_allocator)
+    target_link_libraries(${name} PRIVATE provider_stub_objects forebay_objects ${allocator})
     target_include_directories(${name} PRIVATE ${forebay_library_SOURCE_DIR}/test)
     target_compile_definitions(${name} PRIVATE PROVIDER_STUB_SCRATCH_PATH="${CMAKE_CURRENT_BINARY_DIR}"
         PROVIDER_STUB_MANIFEST_PATH="${PROJECT_SOURCE_DIR}/plugin.json")
@@ -12,15 +12,25 @@ function(provider_stub_test name)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
+function(provider_stub_test name)
+    provider_stub_test_with(${name} spisor_allocator ${ARGN})
+endfunction()
+
 provider_stub_test(provider_test)
 provider_stub_test(actions_test ${PROJECT_SOURCE_DIR}/src/plugin_actions.c)
 target_link_libraries(actions_test PRIVATE weivel_c_shared)
 
 # The context's functions are the test's own, so weivel's C layer lends its headers and is not linked.
-provider_stub_test(plugin_test ${PROJECT_SOURCE_DIR}/src/plugin.c ${PROJECT_SOURCE_DIR}/src/plugin_actions.c
+set(provider_stub_plugin_sources ${PROJECT_SOURCE_DIR}/src/plugin.c ${PROJECT_SOURCE_DIR}/src/plugin_actions.c
     ${PROJECT_SOURCE_DIR}/src/plugin_config.c)
-target_include_directories(plugin_test PRIVATE $<TARGET_PROPERTY:weivel_c_shared,INTERFACE_INCLUDE_DIRECTORIES>)
+provider_stub_test(plugin_test ${provider_stub_plugin_sources})
 set_tests_properties(plugin_test PROPERTIES TIMEOUT 120)
+provider_stub_test_with(out_of_memory_test spisor_allocator_counting ${provider_stub_plugin_sources})
+set_tests_properties(out_of_memory_test PROPERTIES TIMEOUT 1200)
+target_include_directories(out_of_memory_test PRIVATE ${provider_stub_spisor_test_directory})
+foreach(name plugin_test out_of_memory_test)
+    target_include_directories(${name} PRIVATE $<TARGET_PROPERTY:weivel_c_shared,INTERFACE_INCLUDE_DIRECTORIES>)
+endforeach()
 
 # The clock is the test's own, so stub_calls.c is built in alone and not with the objects that bring the real one.
 add_executable(calls_test calls_test.c ${PROJECT_SOURCE_DIR}/src/stub_calls.c)

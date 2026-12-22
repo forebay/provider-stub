@@ -63,6 +63,10 @@ static void logged(const stub_hooks *hooks, stub_log_level level, const char *li
     }
 }
 
+static const char *declined_because(const spisor_refusal *refusal) {
+    return refusal->detail == NULL ? "the accounts service declined without a reason" : refusal->detail;
+}
+
 /**
  * Records how the request went on the claimed account, at the time it went so, which the latency wait may have put
  * long after the claim; a report that fails is logged, and the answer still given.
@@ -71,10 +75,11 @@ static void reported(const serving *request, uint32_t outcome, int has_reset_at,
     const stub_hooks *hooks = &request->provider->hooks;
     stub_report report = {request->claim.id, outcome, hooks->now(), hooks->random(), has_reset_at, reset_at};
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    if (stub_accounts_report(&hooks->accounts, &report, &refusal) != SPISOR_OK) {
+    spisor_status status = stub_accounts_report(&hooks->accounts, &report, &refusal);
+    if (status != SPISOR_OK) {
         char line[LINE_BYTES];
         snprintf(line, sizeof line, NOT_REPORTED_FORMAT, request->claim.id,
-                 refusal.detail == NULL ? "out of memory" : refusal.detail);
+                 status == SPISOR_OUT_OF_MEMORY ? "out of memory" : declined_because(&refusal));
         logged(hooks, STUB_LOG_WARNING, line);
     }
     spisor_refusal_release(&refusal);
@@ -212,7 +217,7 @@ static spisor_status served_with_settings(serving *request) {
     }
     if (status == SPISOR_REFUSED || status == SPISOR_MALFORMED) {
         status = answer_thrown(request->answer, NOT_SERVED_PREFIX,
-                               refusal.detail == NULL ? "the accounts service refused the claim" : refusal.detail);
+                               declined_because(&refusal));
     }
     spisor_refusal_release(&refusal);
     accounts->service->release_acquire_answer(accounts->service->context, &request->claim);

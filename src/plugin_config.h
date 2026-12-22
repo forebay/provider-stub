@@ -8,6 +8,6 @@
 int plugin_config_readable(const weivel_standard_config *config);
 
 /** A stub_setting_source's read over `config`, a weivel_standard_config. */
-int plugin_config_read(void *config, const char *key, spisor_value_tree *tree);
+spisor_status plugin_config_read(void *config, const char *key, spisor_value_tree *tree);
 
 #endif

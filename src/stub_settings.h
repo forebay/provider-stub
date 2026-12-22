@@ -13,9 +13,10 @@ typedef struct stub_setting_source {
     void *data;
     /**
      * Builds the setting `key` into the empty `tree`, which the caller frees with spisor_value_release; a root of kind
-     * NONE when the key is neither stored nor defaulted. 0 when the settings cannot be read.
+     * NONE when the key is neither stored nor defaulted. OK, REFUSED when the settings cannot be read, or
+     * OUT_OF_MEMORY.
      */
-    int (*read)(void *data, const char *key, spisor_value_tree *tree);
+    spisor_status (*read)(void *data, const char *key, spisor_value_tree *tree);
 } stub_setting_source;
 
 /** How `streaming` decides whether a reply streams. */
