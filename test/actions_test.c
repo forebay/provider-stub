@@ -70,7 +70,7 @@ static void logs_accounts_in_and_lists_them_making_the_store_folder(void) {
     snprintf(store, sizeof store, "%s/accounts.json", folder);
     stub_accounts accounts = {forebay_accounts_definition_of(), store, folder};
     plugin_actions actions;
-    plugin_actions_describe(&actions, &accounts, world_now);
+    plugin_actions_describe(&actions, &accounts, world.provider->calls, world_now);
     listed_account none[1] = {{"", 0}};
     expect_listed(&actions, none, 0);
     expect_added(&actions, "stub-1@example.com");
@@ -87,7 +87,7 @@ static void answers_a_failure_with_the_reason_the_store_gives(void) {
     fputs("not a store", file);
     fclose(file);
     plugin_actions actions;
-    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world_now);
+    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world.provider->calls, world_now);
     weivel_c_operation_answer answer;
     CHECK(called(&actions, "login", &answer) == WEIVEL_C_STATUS_FAILED);
     CHECK(answer.reason != NULL && answer.reason[0] != '\0');

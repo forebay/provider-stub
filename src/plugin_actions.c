@@ -41,8 +41,8 @@ static weivel_c_status answer_from(answered *held, spisor_status status, const s
 typedef spisor_status (*accounts_step)(const plugin_actions *actions, spisor_value_tree *tree,
                                        spisor_refusal *refusal);
 
-static weivel_c_status answered_by(const plugin_actions *actions, accounts_step step,
-                                   weivel_c_operation_answer *answer) {
+static weivel_c_status answer_of(const plugin_actions *actions, accounts_step step,
+                                 weivel_c_operation_answer *answer) {
     answered *held = spisor_memory_allocate_zeroed(1, sizeof *held);
     if (held == NULL) {
         return answer_out_of_memory(answer);
@@ -53,6 +53,17 @@ static weivel_c_status answered_by(const plugin_actions *actions, accounts_step 
     weivel_c_status answered_status = answer_from(held, status, &refusal, answer);
     spisor_refusal_release(&refusal);
     return answered_status;
+}
+
+static weivel_c_status answered_by(const plugin_actions *actions, accounts_step step,
+                                   weivel_c_operation_answer *answer) {
+    if (!stub_calls_enter(actions->calls)) {
+        answer->reason = STUB_ENDED_MESSAGE;
+        return WEIVEL_C_STATUS_FAILED;
+    }
+    weivel_c_status status = answer_of(actions, step, answer);
+    stub_calls_leave(actions->calls);
+    return status;
 }
 
 static spisor_status logged_in(const plugin_actions *actions, spisor_value_tree *tree, spisor_refusal *refusal) {
@@ -73,10 +84,12 @@ static weivel_c_status list(void *data, const weivel_standard_value *arguments, 
     return answered_by(data, listed, answer);
 }
 
-void plugin_actions_describe(plugin_actions *actions, const stub_accounts *accounts, double (*now)(void)) {
+void plugin_actions_describe(plugin_actions *actions, const stub_accounts *accounts, stub_calls *calls,
+                             double (*now)(void)) {
     static const char *const NAMES[PLUGIN_ACTION_COUNT] = {"login", "list"};
     static const weivel_c_operation_function CALLS[PLUGIN_ACTION_COUNT] = {login, list};
     actions->accounts = accounts;
+    actions->calls = calls;
     actions->now = now;
     for (size_t index = 0; index < PLUGIN_ACTION_COUNT; index++) {
         actions->operations[index].size = (uint32_t)sizeof actions->operations[index];

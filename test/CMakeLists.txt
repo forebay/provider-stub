@@ -16,6 +16,12 @@ provider_stub_test(provider_test)
 provider_stub_test(actions_test ${PROJECT_SOURCE_DIR}/src/plugin_actions.c)
 target_link_libraries(actions_test PRIVATE weivel_c_shared)
 
+# The context's functions are the test's own, so weivel's C layer lends its headers and is not linked.
+provider_stub_test(plugin_test ${PROJECT_SOURCE_DIR}/src/plugin.c ${PROJECT_SOURCE_DIR}/src/plugin_actions.c
+    ${PROJECT_SOURCE_DIR}/src/plugin_config.c)
+target_include_directories(plugin_test PRIVATE $<TARGET_PROPERTY:weivel_c_shared,INTERFACE_INCLUDE_DIRECTORIES>)
+set_tests_properties(plugin_test PROPERTIES TIMEOUT 120)
+
 add_test(NAME sources_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/src
         -P ${provider_stub_spisor_test_directory}/ascii_check.cmake)

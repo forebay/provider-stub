@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "forebay/accounts.h"
 #include "scratch.h"
+#include "settings_json.h"
 #include "spisor/allocation.h"
 #include "spisor/json_allocation.h"
 #include "spisor/json_value.h"
@@ -56,27 +57,9 @@ static inline int world_read_setting(void *data, const char *key, spisor_value_t
     return value == NULL || spisor_value_of_json(value, tree) == SPISOR_OK;
 }
 
-static inline cJSON *manifest_defaults(void) {
-    char *text = check_read_text(PROVIDER_STUB_MANIFEST_PATH);
-    cJSON *manifest = text == NULL ? NULL : cJSON_Parse(text);
-    free(text);
-    cJSON *config = cJSON_GetObjectItemCaseSensitive(manifest, "config");
-    cJSON *defaults = cJSON_DetachItemFromObjectCaseSensitive(config, "defaults");
-    cJSON_Delete(manifest);
-    CHECK(defaults != NULL);
-    return defaults;
-}
-
 /** Lays `overrides`, a JSON object's text, over the world's settings. */
 static inline void world_set(stub_world *world, const char *overrides) {
-    cJSON *laid = cJSON_Parse(overrides);
-    CHECK(laid != NULL);
-    const cJSON *member;
-    cJSON_ArrayForEach(member, laid) {
-        cJSON_DeleteItemFromObjectCaseSensitive(world->settings, member->string);
-        cJSON_AddItemToObject(world->settings, member->string, cJSON_Duplicate(member, 1));
-    }
-    cJSON_Delete(laid);
+    settings_lay(world->settings, overrides);
 }
 
 static inline void world_open(stub_world *world, const char *overrides) {
@@ -103,6 +86,7 @@ static inline void world_open(stub_world *world, const char *overrides) {
 
 static inline void world_close(stub_world *world) {
     stub_provider_close(world->provider);
+    stub_provider_free(world->provider);
     cJSON_Delete(world->settings);
 }
 

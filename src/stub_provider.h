@@ -24,7 +24,8 @@ typedef struct stub_hooks {
 
 /**
  * The stub's `forebay.provider` implementation: `definition` first, so the very pointer provided is the provider's,
- * and its context the provider itself.
+ * and its context the provider itself. A host releases answers and streams through the definition after the plugin's
+ * deactivation, so the provider is closed first and freed only when nobody can hold its definition any more.
  */
 typedef struct stub_provider {
     forebay_provider_definition definition;
@@ -32,10 +33,17 @@ typedef struct stub_provider {
     stub_calls *calls;
 } stub_provider;
 
-/** A provider over `hooks`, whose texts must outlive it; NULL out of memory. */
+/** A provider over `hooks`, whose texts must live until it is closed; NULL out of memory. */
 stub_provider *stub_provider_open(const stub_hooks *hooks);
 
-/** Frees the provider once no call runs in it. NULL does nothing. */
+/**
+ * Cancels every call running in the provider and returns once each has left, after which nothing reaches the hooks
+ * again: a later `handle` answers THROWN, `models` REFUSED and `cancel` OK, while `next` and the releases go on
+ * working for what was answered before.
+ */
 void stub_provider_close(stub_provider *provider);
+
+/** Frees a closed provider whose definition nobody holds. NULL does nothing. */
+void stub_provider_free(stub_provider *provider);
 
 #endif
