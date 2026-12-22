@@ -216,9 +216,9 @@ static void answers_529_overloaded_at_once_before_the_latency_wait(void) {
     char id[ID_BYTES];
     world_open(&world, "{\"fail_rate\": 1, \"latency_ms\": 30000}");
     world_login(&world, id, sizeof id);
-    double began = stub_clock_now();
+    double began = stub_clock_steady();
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
-    CHECK(stub_clock_now() - began < LONG_LATENCY / 2);
+    CHECK(stub_clock_steady() - began < LONG_LATENCY / 2);
     expect_failure(&answer, 529, "FOREBAY_REPLY_PROVIDER_FAILURE", "Stub overloaded (fail_rate)", "fail_rate");
     released(&world, &answer);
     world_close(&world);
@@ -352,14 +352,14 @@ static void ends_a_call_early_when_it_is_cancelled_during_the_latency_wait(void)
     world_login(&world, id, sizeof id);
     handling call = {&world, 7, {0}, SPISOR_OK};
     test_thread thread;
-    double began = stub_clock_now();
+    double began = stub_clock_steady();
     CHECK(start_test_thread(&thread, handle_on_thread, &call));
     stub_clock_pause(200);
     forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
     cancel.token = 7;
     CHECK(world.definition->cancel(world.definition->context, &cancel, NULL) == SPISOR_OK);
     join_test_thread(&thread);
-    CHECK(stub_clock_now() - began < LONG_LATENCY / 2);
+    CHECK(stub_clock_steady() - began < LONG_LATENCY / 2);
     expect_thrown(&call.answer, STUB_CANCELLED_MESSAGE, "a cancelled call");
     CHECK(strstr(world.log, "info " STUB_CANCELLED_MESSAGE) != NULL);
     released(&world, &call.answer);

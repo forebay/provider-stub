@@ -16,28 +16,58 @@
 
 #define MILLISECONDS_PER_SECOND 1000
 #define NANOSECONDS_PER_MILLISECOND 1000000L
+#define FILETIME_UNITS_PER_MILLISECOND 10000
+#define FILETIME_MILLISECONDS_AT_THE_EPOCH 11644473600000.0
 #define FRACTION_BITS 53
 
 static spisor_mutex random_lock = SPISOR_MUTEX_INIT;
 static uint64_t random_state;
 
+#if defined(_WIN32)
+
 double stub_clock_now(void) {
-    struct timespec now;
-    if (timespec_get(&now, TIME_UTC) != TIME_UTC) {
-        return (double)time(NULL) * MILLISECONDS_PER_SECOND;
-    }
-    return (double)now.tv_sec * MILLISECONDS_PER_SECOND + (double)(now.tv_nsec / NANOSECONDS_PER_MILLISECOND);
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    uint64_t units = ((uint64_t)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    return (double)(units / FILETIME_UNITS_PER_MILLISECOND) - FILETIME_MILLISECONDS_AT_THE_EPOCH;
+}
+
+double stub_clock_steady(void) {
+    LARGE_INTEGER ticks;
+    LARGE_INTEGER ticks_per_second;
+    QueryPerformanceCounter(&ticks);
+    QueryPerformanceFrequency(&ticks_per_second);
+    return (double)ticks.QuadPart * MILLISECONDS_PER_SECOND / (double)ticks_per_second.QuadPart;
 }
 
 void stub_clock_pause(unsigned milliseconds) {
-#if defined(_WIN32)
     Sleep((DWORD)milliseconds);
+}
+
 #else
+
+/** @implNote Not timespec_get, which macOS's headers hide once _POSIX_C_SOURCE asks for POSIX alone. */
+static double milliseconds_on(clockid_t clock) {
+    struct timespec now = {0, 0};
+    clock_gettime(clock, &now);
+    return (double)now.tv_sec * MILLISECONDS_PER_SECOND + (double)(now.tv_nsec / NANOSECONDS_PER_MILLISECOND);
+}
+
+double stub_clock_now(void) {
+    return milliseconds_on(CLOCK_REALTIME);
+}
+
+double stub_clock_steady(void) {
+    return milliseconds_on(CLOCK_MONOTONIC);
+}
+
+void stub_clock_pause(unsigned milliseconds) {
     struct timespec pause = {(time_t)(milliseconds / MILLISECONDS_PER_SECOND),
                              (long)(milliseconds % MILLISECONDS_PER_SECOND) * NANOSECONDS_PER_MILLISECOND};
     nanosleep(&pause, NULL);
-#endif
 }
+
+#endif
 
 /** xorshift64*, seeded from the clock: the dice need no strength, only spread. */
 static uint64_t next_random(void) {

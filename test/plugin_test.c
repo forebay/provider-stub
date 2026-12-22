@@ -85,7 +85,7 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
     open_logged_in(LONG_LATENCY);
     plugin_call call = {host.provided, 7, 0, {0}, SPISOR_OK};
     test_thread thread;
-    double began = stub_clock_now();
+    double began = stub_clock_steady();
     CHECK(start_test_thread(&thread, call_handle, &call));
     stub_clock_pause(LET_IT_START_MILLISECONDS);
     if (cancels_first) {
@@ -99,7 +99,7 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
     CHECK(strstr(host.log, STUB_CANCELLED_MESSAGE) != NULL);
     spisor_mutex_unlock(&host.lock);
     join_test_thread(&thread);
-    CHECK(stub_clock_now() - began < LONG_LATENCY_MILLISECONDS / 2);
+    CHECK(stub_clock_steady() - began < LONG_LATENCY_MILLISECONDS / 2);
     CHECK(host_reaches() == reaches);
     expect_thrown(&call, STUB_CANCELLED_MESSAGE, "a call running at the deactivation");
     release_call(&call);

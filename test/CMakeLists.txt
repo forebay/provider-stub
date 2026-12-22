@@ -22,6 +22,13 @@ provider_stub_test(plugin_test ${PROJECT_SOURCE_DIR}/src/plugin.c ${PROJECT_SOUR
 target_include_directories(plugin_test PRIVATE $<TARGET_PROPERTY:weivel_c_shared,INTERFACE_INCLUDE_DIRECTORIES>)
 set_tests_properties(plugin_test PROPERTIES TIMEOUT 120)
 
+# The clock is the test's own, so stub_calls.c is built in alone and not with the objects that bring the real one.
+add_executable(calls_test calls_test.c ${PROJECT_SOURCE_DIR}/src/stub_calls.c)
+target_include_directories(calls_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(calls_test PRIVATE spisor_library spisor_allocator)
+spisor_strict_warnings(calls_test)
+add_test(NAME calls_test COMMAND calls_test)
+
 add_test(NAME sources_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/src
         -P ${provider_stub_spisor_test_directory}/ascii_check.cmake)

@@ -118,8 +118,8 @@ int stub_calls_cancelled(stub_calls *calls, const stub_call *call) {
 }
 
 int stub_calls_waited(stub_calls *calls, const stub_call *call, double milliseconds) {
-    double until = stub_clock_now() + milliseconds;
-    for (double left = milliseconds; left > 0; left = until - stub_clock_now()) {
+    double until = stub_clock_steady() + milliseconds;
+    for (double left = milliseconds; left > 0; left = until - stub_clock_steady()) {
         if (stub_calls_cancelled(calls, call)) {
             return 0;
         }
