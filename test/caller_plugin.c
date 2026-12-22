@@ -134,10 +134,12 @@ static void summarise_stream(const forebay_provider_definition *provider, foreba
                              char *text) {
     size_t events = 0;
     char said[SAID_BYTES] = "";
+    const char *failure = "";
     for (;;) {
         forebay_provider_next_answer next = SPISOR_INIT(forebay_provider_next_answer);
         if (provider->next(provider->context, stream, &next) != SPISOR_OK ||
             next.kind != FOREBAY_PROVIDER_NEXT_EVENT) {
+            failure = next.kind == FOREBAY_PROVIDER_NEXT_FAILURE ? next.failure : "";
             break;
         }
         events++;
@@ -145,8 +147,8 @@ static void summarise_stream(const forebay_provider_definition *provider, foreba
             snprintf(said + strlen(said), sizeof said - strlen(said), "%s", next.event->text);
         }
     }
+    snprintf(text, LINE_BYTES, "stream of %zu events: %s%s", events, said, failure);
     provider->release_stream(provider->context, stream);
-    snprintf(text, LINE_BYTES, "stream of %zu events: %s", events, said);
 }
 
 static void summarise(const forebay_provider_definition *provider, spisor_status status,

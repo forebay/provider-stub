@@ -6,12 +6,13 @@
 /** What a call that comes after stub_calls_close is told. */
 #define STUB_ENDED_MESSAGE "provider-stub was deactivated and serves no more calls"
 
-/** One call running now, under the token its handle argument carried. */
+/** One call under the token its handle argument carried, until it answered or the stream it answered is released. */
 typedef struct stub_call stub_call;
 
 /**
- * The calls running now: how many, so a deactivation can wait for them, and by token, so `cancel` can end the one it
- * names from any thread. The most recent call registered under a token is the one a cancellation of it reaches.
+ * How many calls run in the plugin now, so a deactivation can wait for them, and the calls by token, so `cancel` can
+ * end the one it names from any thread. The most recent call registered under a token is the one a cancellation of it
+ * reaches.
  */
 typedef struct stub_calls stub_calls;
 
@@ -30,16 +31,19 @@ int stub_calls_enter(stub_calls *calls);
 /** The call that entered reaches for nothing a deactivation frees from here on. */
 void stub_calls_leave(stub_calls *calls);
 
-/** Lets no further call in, cancels every running one and returns once each has left. */
+/** Lets no further call in, cancels every one that has not answered and returns once each has left. */
 void stub_calls_close(stub_calls *calls);
 
 /** Registers a call that entered under `token`, cancelled already once the table is closed; NULL out of memory. */
 stub_call *stub_calls_begin(stub_calls *calls, uint64_t token);
 
-/** Forgets a call once it answered and frees it. */
+/** Notes that the call answered with a stream, which a deactivation leaves whole and only a cancellation ends. */
+void stub_calls_streams(stub_calls *calls, stub_call *call);
+
+/** Forgets a call and frees it, once it answered, or once its stream is released. */
 void stub_calls_end(stub_calls *calls, stub_call *call);
 
-/** Marks the most recent call under `token` cancelled; a token no running call carries does nothing. */
+/** Marks the most recent call under `token` cancelled; a token no call carries does nothing. */
 void stub_calls_cancel(stub_calls *calls, uint64_t token);
 
 /** Whether the call was cancelled. */

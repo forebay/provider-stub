@@ -16,6 +16,7 @@
 #define SECOND_LANGUAGE "second"
 #define SERVED_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
 #define CANCELLED_TEXT "provider-stub's call was cancelled before it was served"
+#define STREAM_CANCELLED_TEXT "provider-stub's stream was cancelled before its end"
 #define MANIFEST_BYTES 4096
 #define SETTINGS_BYTES 512
 #define LIMIT_MILLISECONDS 600000.0
@@ -145,6 +146,14 @@ static void a_cancel_from_another_thread_ends_the_latency_wait(void) {
     finish_world(&world);
 }
 
+static void a_cancel_from_another_thread_ends_a_stream_whose_next_waits(void) {
+    host_world world;
+    install_world(&world, "cancel-stream", "{\"streaming\": true, \"stream_latency_ms\": 30000}");
+    expect_action(&world, STUB, "login", "stub-1@example.com");
+    expect_action(&world, CALLER, "cancel", "stream of 0 events: " STREAM_CANCELLED_TEXT);
+    finish_world(&world);
+}
+
 /** The first account limited: its request answers the limit with its reset, and the next falls to the second. */
 static void a_limited_account_answers_429_and_the_next_request_falls_to_the_next(void) {
     host_world world;
@@ -192,6 +201,7 @@ int main(void) {
     guard_user_path(&guard);
     the_stub_serves_through_the_host_after_its_login_action();
     a_cancel_from_another_thread_ends_the_latency_wait();
+    a_cancel_from_another_thread_ends_a_stream_whose_next_waits();
     a_limited_account_answers_429_and_the_next_request_falls_to_the_next();
     a_caller_in_another_language_is_refused_its_layer();
     expect_user_path_unchanged(&guard);
