@@ -31,6 +31,10 @@
 #define ACCOUNTS_SERVICE "accounts"
 #define ACTIONS_SERVICE "provider-stub:accounts"
 #define STORE_FILE "accounts.json"
+#define OUT_OF_MEMORY "out of memory"
+#define NO_FOLDER "the host names no folder for the plugin"
+#define NO_ACCOUNTS "the host offers the plugin no accounts service: forebay-library must be installed"
+#define NO_CONFIG "the host offers the plugin no config that can read a setting whole"
 
 /**
  * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the provider and the
@@ -54,9 +58,15 @@ typedef struct activation {
 static activation *activations;
 static spisor_mutex activations_lock = SPISOR_MUTEX_INIT;
 
-static void *service(weivel_c_context *context, const char *id) {
+/** The service `id`; NULL with `*why` saying `missing`, or that memory ran out. */
+static void *service(weivel_c_context *context, const char *id, const char *missing, const char **why) {
     void *found = NULL;
-    return weivel_c_context_get_service(context, id, &found, NULL) == WEIVEL_C_STATUS_OK ? found : NULL;
+    weivel_c_status status = weivel_c_context_get_service(context, id, &found, NULL);
+    if (status != WEIVEL_C_STATUS_OK || found == NULL) {
+        *why = status == WEIVEL_C_STATUS_OUT_OF_MEMORY ? OUT_OF_MEMORY : missing;
+        return NULL;
+    }
+    return found;
 }
 
 static void log_line(void *data, stub_log_level level, const char *line) {
@@ -65,17 +75,21 @@ static void log_line(void *data, stub_log_level level, const char *line) {
 
 /** The plugin's folder and the store file in it; 0 with `*why` set when the host names no folder. */
 static int find_store(activation *self, const char **why) {
-    const weivel_standard_paths *paths = service(self->context, WEIVEL_STANDARD_SERVICE_PATHS);
+    const weivel_standard_paths *paths = service(self->context, WEIVEL_STANDARD_SERVICE_PATHS, NO_FOLDER, why);
+    if (paths == NULL) {
+        return 0;
+    }
     const char *folder = NULL;
-    if (paths == NULL || paths->plugin(paths->context, &folder) != WEIVEL_STATUS_OK || folder == NULL) {
-        *why = "the host names no folder for the plugin";
+    weivel_status status = paths->plugin(paths->context, &folder);
+    if (status != WEIVEL_STATUS_OK || folder == NULL) {
+        *why = status == WEIVEL_STATUS_OUT_OF_MEMORY ? OUT_OF_MEMORY : NO_FOLDER;
         return 0;
     }
     const char *segments[] = {folder, STORE_FILE};
     self->folder = spisor_memory_duplicate_text(folder);
     self->store = spisor_path_join(ON_WINDOWS, segments, 2);
     if (self->folder == NULL || self->store == NULL) {
-        *why = "out of memory";
+        *why = OUT_OF_MEMORY;
         return 0;
     }
     return 1;
@@ -85,14 +99,16 @@ static int find_store(activation *self, const char **why) {
 static int open_provider(activation *self, const char **why) {
     stub_hooks hooks;
     memset(&hooks, 0, sizeof hooks);
-    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE);
-    const weivel_standard_config *config = service(self->context, WEIVEL_STANDARD_SERVICE_CONFIG);
+    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, NO_ACCOUNTS, why);
     if (hooks.accounts.service == NULL) {
-        *why = "the host offers the plugin no accounts service: forebay-library must be installed";
         return 0;
     }
-    if (config == NULL || !plugin_config_readable(config)) {
-        *why = "the host offers the plugin no config that can read a setting whole";
+    const weivel_standard_config *config = service(self->context, WEIVEL_STANDARD_SERVICE_CONFIG, NO_CONFIG, why);
+    if (config == NULL) {
+        return 0;
+    }
+    if (!plugin_config_readable(config)) {
+        *why = NO_CONFIG;
         return 0;
     }
     hooks.accounts.store = self->store;
@@ -105,24 +121,29 @@ static int open_provider(activation *self, const char **why) {
     hooks.log_data = self->context;
     self->provider = stub_provider_open(&hooks);
     if (self->provider == NULL) {
-        *why = "out of memory";
+        *why = OUT_OF_MEMORY;
     }
     return self->provider != NULL;
 }
 
+/** Whether the host took what the plugin offered; 0 with `*why` saying `declined`, or that memory ran out. */
+static int accepted(weivel_c_status status, const char *declined, const char **why) {
+    if (status != WEIVEL_C_STATUS_OK) {
+        *why = status == WEIVEL_C_STATUS_OUT_OF_MEMORY ? OUT_OF_MEMORY : declined;
+    }
+    return status == WEIVEL_C_STATUS_OK;
+}
+
 static int offer(activation *self, const char **why) {
-    if (weivel_c_context_provide_capability(self->context, PROVIDER_CAPABILITY, &self->provider->definition, NULL,
-                                            NULL) != WEIVEL_C_STATUS_OK) {
-        *why = "forebay.provider could not be provided";
+    weivel_c_status provided = weivel_c_context_provide_capability(self->context, PROVIDER_CAPABILITY,
+                                                                   &self->provider->definition, NULL, NULL);
+    if (!accepted(provided, "forebay.provider could not be provided", why)) {
         return 0;
     }
     plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider->calls, stub_clock_now);
-    if (weivel_c_context_register_methods(self->context, ACTIONS_SERVICE, &self->actions.methods, NULL, NULL,
-                                          NULL) != WEIVEL_C_STATUS_OK) {
-        *why = "the accounts actions could not be registered";
-        return 0;
-    }
-    return 1;
+    weivel_c_status registered = weivel_c_context_register_methods(self->context, ACTIONS_SERVICE,
+                                                                   &self->actions.methods, NULL, NULL, NULL);
+    return accepted(registered, "the accounts actions could not be registered", why);
 }
 
 static void free_store_paths(activation *self) {
@@ -188,7 +209,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
     (void)completion;
     activation *self = spisor_memory_allocate_zeroed(1, sizeof *self);
     if (self == NULL) {
-        *reason = "out of memory";
+        *reason = OUT_OF_MEMORY;
         return WEIVEL_C_ENTRY_FAILED;
     }
     self->context = context;

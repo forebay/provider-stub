@@ -4,6 +4,8 @@
 
 #include "spisor/allocation.h"
 
+#define UNEXPLAINED_REASON "the accounts service declined without a reason"
+
 /** What an answer's release frees: the tree its result is, or the reason it failed with. */
 typedef struct answered {
     spisor_value_tree tree;
@@ -24,7 +26,7 @@ static weivel_c_status answer_out_of_memory(weivel_c_operation_answer *answer) {
     return WEIVEL_C_STATUS_OUT_OF_MEMORY;
 }
 
-/** The tree `held` built as the result, or the refusal's detail as the reason, both freed by the release. */
+/** The tree `held` built as the result, or why there is none as the reason, both freed by the release. */
 static weivel_c_status answer_from(answered *held, spisor_status status, const spisor_refusal *refusal,
                                    weivel_c_operation_answer *answer) {
     answer->release = release_answered;
@@ -33,7 +35,12 @@ static weivel_c_status answer_from(answered *held, spisor_status status, const s
         memcpy(&answer->result, &held->tree.root, sizeof answer->result);
         return WEIVEL_C_STATUS_OK;
     }
-    held->reason = spisor_memory_duplicate_text(refusal->detail != NULL ? refusal->detail : "out of memory");
+    if (status != SPISOR_OUT_OF_MEMORY) {
+        held->reason = spisor_memory_duplicate_text(refusal->detail != NULL ? refusal->detail : UNEXPLAINED_REASON);
+    }
+    if (held->reason == NULL) {
+        return answer_out_of_memory(answer);
+    }
     answer->reason = held->reason;
     return WEIVEL_C_STATUS_FAILED;
 }

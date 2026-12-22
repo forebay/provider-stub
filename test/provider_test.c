@@ -8,6 +8,7 @@
 
 #include "forebay/reply.h"
 #include "forebay/routing.h"
+#include "spisor/definition.h"
 #include "stub_clock.h"
 #include "stub_serve.h"
 #include "threads.h"
@@ -329,6 +330,32 @@ static void follows_the_streaming_setting_over_the_request(void) {
     CHECK(handled(&world, 2, 1, &whole) == SPISOR_OK);
     expect_response(&whole, DEFAULT_TEXT, "streaming false");
     released(&world, &whole);
+    world_close(&world);
+}
+
+static spisor_status malformed_report(void *context, const forebay_accounts_report_argument *argument,
+                                      forebay_accounts_report_answer *answer, spisor_refusal *refusal) {
+    (void)context;
+    (void)argument;
+    (void)answer;
+    return spisor_refuse_as(refusal, SPISOR_MALFORMED, "every number is not finite", NULL);
+}
+
+static void logs_why_a_report_was_declined_and_answers_still(void) {
+    stub_world world;
+    forebay_provider_handle_answer answer;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    forebay_accounts_definition declining = *world.provider->hooks.accounts.service;
+    declining.report = malformed_report;
+    world.provider->hooks.accounts.service = &declining;
+    CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
+    expect_response(&answer, DEFAULT_TEXT, "a declined report");
+    if (strstr(world.log, "went: every number is not finite") == NULL) {
+        check_fail("a declined report", "logged \"%s\"", world.log);
+    }
+    released(&world, &answer);
     world_close(&world);
 }
 
@@ -710,6 +737,7 @@ int main(void) {
     answers_thrown_naming_a_setting_it_cannot_read("{\"account_selection_strategy\": \"fastest\"}",
                                                    "account_selection_strategy");
     answers_thrown_when_the_accounts_service_refuses_the_claim();
+    logs_why_a_report_was_declined_and_answers_still();
     answers_a_plain_reply_with_the_canned_text();
     answers_a_blank_response_text_with_the_stub_response();
     answers_a_streamed_reply_as_the_six_events_of_a_text_message();

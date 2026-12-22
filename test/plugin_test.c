@@ -240,6 +240,18 @@ static void an_activation_that_fails_after_providing_ends_its_provider(void) {
     host_close();
 }
 
+static void an_activation_the_host_has_no_memory_for_says_so(const char *reach) {
+    host_open("{}");
+    host.out_of_memory_at = reach;
+    const char *why = NULL;
+    CHECK(host_activate(0, &why) == WEIVEL_C_ENTRY_FAILED);
+    if (why == NULL || strcmp(why, "out of memory") != 0) {
+        check_fail(reach, "expected \"out of memory\", got \"%s\"", why == NULL ? "(no reason)" : why);
+    }
+    host_deactivate(0);
+    host_close();
+}
+
 static void call_again_and_again(void *data) {
     const forebay_provider_definition *provider = data;
     for (size_t index = 0; index < CALLS_EACH; index++) {
@@ -279,6 +291,12 @@ int main(void) {
     serves_again_when_activated_again_while_the_ended_provider_stays_ended();
     a_deactivation_leaves_another_scope_serving();
     an_activation_that_fails_after_providing_ends_its_provider();
+    an_activation_the_host_has_no_memory_for_says_so("accounts");
+    an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_CONFIG);
+    an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_PATHS);
+    an_activation_the_host_has_no_memory_for_says_so("folder");
+    an_activation_the_host_has_no_memory_for_says_so("provide");
+    an_activation_the_host_has_no_memory_for_says_so("register");
     deactivates_under_many_callers();
     return check_summary("plugin_test");
 }

@@ -29,11 +29,13 @@ static int refused(char **refusal, const char *key, const char *ending, const ch
     return 0;
 }
 
+/** 0 with `*refusal` left NULL when memory ran out, as every read below. */
 static int read_tree(const stub_setting_source *source, const char *key, spisor_value_tree *tree, char **refusal) {
-    if (!source->read(source->data, key, tree)) {
-        return refused(refusal, key, "cannot be read", "");
+    spisor_status status = source->read(source->data, key, tree);
+    if (status == SPISOR_OK || status == SPISOR_OUT_OF_MEMORY) {
+        return status == SPISOR_OK;
     }
-    return 1;
+    return refused(refusal, key, "cannot be read", "");
 }
 
 static int read_text(const stub_setting_source *source, const char *key, char **text, char **refusal) {
