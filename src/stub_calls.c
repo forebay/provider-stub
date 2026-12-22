@@ -12,6 +12,7 @@
 struct stub_call {
     uint64_t token;
     int cancelled;
+    int streams;
     stub_call *next;
 };
 
@@ -53,7 +54,7 @@ static void refuse_and_cancel_all(stub_calls *calls) {
     spisor_mutex_lock(&calls->lock);
     calls->closed = 1;
     for (stub_call *call = calls->newest; call != NULL; call = call->next) {
-        call->cancelled = 1;
+        call->cancelled = call->cancelled || !call->streams;
     }
     spisor_mutex_unlock(&calls->lock);
 }
@@ -85,6 +86,12 @@ stub_call *stub_calls_begin(stub_calls *calls, uint64_t token) {
     calls->newest = call;
     spisor_mutex_unlock(&calls->lock);
     return call;
+}
+
+void stub_calls_streams(stub_calls *calls, stub_call *call) {
+    spisor_mutex_lock(&calls->lock);
+    call->streams = 1;
+    spisor_mutex_unlock(&calls->lock);
 }
 
 void stub_calls_end(stub_calls *calls, stub_call *call) {

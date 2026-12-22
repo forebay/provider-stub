@@ -62,7 +62,9 @@ static spisor_status served(const stub_provider *provider, const forebay_provide
         return SPISOR_OUT_OF_MEMORY;
     }
     spisor_status status = stub_serve(provider, call, argument, answer);
-    stub_calls_end(provider->calls, call);
+    if (answer->stream == NULL) {
+        stub_calls_end(provider->calls, call);
+    }
     return status;
 }
 
@@ -86,10 +88,14 @@ static spisor_status next(void *context, forebay_provider_stream *stream, foreba
     if (stream == NULL || answer == NULL || !spisor_has_shape(answer->size, NEXT_ANSWER_SHAPE)) {
         return SPISOR_MALFORMED;
     }
-    const forebay_ir_event *event = stub_stream_next(stream);
-    answer->kind = event == NULL ? FOREBAY_PROVIDER_NEXT_END : FOREBAY_PROVIDER_NEXT_EVENT;
-    answer->event = event;
-    answer->failure = NULL;
+    int cancelled = 0;
+    answer->event = stub_stream_next(stream, &cancelled);
+    answer->failure = cancelled ? STUB_STREAM_CANCELLED_MESSAGE : NULL;
+    if (cancelled) {
+        answer->kind = FOREBAY_PROVIDER_NEXT_FAILURE;
+    } else {
+        answer->kind = answer->event == NULL ? FOREBAY_PROVIDER_NEXT_END : FOREBAY_PROVIDER_NEXT_EVENT;
+    }
     return SPISOR_OK;
 }
 

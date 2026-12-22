@@ -15,15 +15,17 @@ without reaching any real upstream. It names no vendor: its failures are forebay
   so a second one in the same process shares nothing with the first, and whoever still calls the first is told that it
   ended.
 - `src/stub_provider.c`: the contract. `models` offers the stub models only while the store holds an enabled account;
-  `handle` registers its token, serves the request (`src/stub_serve.c`) and forgets the token; `next` hands out the
-  stream's events one at a time; `cancel` ends the call its token names, and a token it does not know does nothing.
+  `handle` registers its token and serves the request (`src/stub_serve.c`), and the token is forgotten once it answered,
+  or with a stream once that is released; `next` hands out the stream's events one at a time, waiting
+  `stream_latency_ms` before each; `cancel` ends the call its token names, a `next` that waits among it, and a token it
+  does not know does nothing.
 - `src/stub_serve.c`: one request. It reads the settings, claims an account through `accounts`, answers the rate
   limit when `src/stub_rate_limit.c` says it names the account, rolls `fail_rate`,
   waits `latency_ms` and answers the canned reply or its six stream events, reporting the outcome to `accounts`. A
   setting it cannot read or a claim `accounts` refuses answers THROWN with the reason; memory running out is always
   answered as OUT_OF_MEMORY, never as either.
-- `src/stub_calls.c`: the calls running now, by token, under one lock, the wait a cancellation ends from another
-  thread, and the close that lets no further call in and waits for the running ones.
+- `src/stub_calls.c`: the calls by token, those whose stream is held among them, under one lock, the wait a cancellation
+  ends from another thread, and the close that lets no further call in and waits for the running ones.
 - `src/stub_accounts.c` and `src/plugin_actions.c`: `login` adds `stub-<n>@example.com`, making the store's folder
   first, and answers `{"added": <id>}`; `accounts` answers `{"accounts": [{"id", "enabled"}, ...]}`.
 - `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_text.c`,
@@ -54,7 +56,8 @@ Routing falls back to a proxy's next chain entry on a 429 and on no other FAILUR
 call got no upstream response. So the rate limit is how a test proves a fallback from this provider to another within a
 request, and from a limited account to the next on the request after; the 503 and the 529 end the request with the
 stub's own answer, while a setting the stub cannot read, a refused claim or a deactivation makes the next entry serve. A
-stream already handed back is not ended by a cancellation of its token.
+stream whose token is cancelled before its last event ends in the failure "provider-stub's stream was cancelled before
+its end"; a deactivation leaves it whole.
 
 ## Settings
 
@@ -65,6 +68,7 @@ stream already handed back is not ended by a cancellation of its token.
 | `response_text` | the greeting | the canned reply's text |
 | `model_count` | 3 | how many models the catalog offers, at least one: `stub-model`, `stub-pro`, `stub-fast`, then `stub-<n>` |
 | `latency_ms` | 0 | the wait before a reply, which a cancellation ends |
+| `stream_latency_ms` | 0 | the wait before each event of a stream, which a cancellation ends |
 | `fail_rate` | 0 | the chance, from 0 to 1, that a request answers the 529 |
 | `streaming` | null | null follows the request; true or false forces a stream or a whole reply |
 | `rate_limit_account` | empty | the account id the stub answers rate limited, `*` for each account it claims, in turn, empty for none |
@@ -103,8 +107,8 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
   and a test-only C plugin consuming `forebay.provider` (`test/caller_plugin.c`), both in the c-host layer beside the
   built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of
   `spisor-host action`: the stub's `login` and `accounts`, and the caller's `models`, a plain and a streamed `handle`,
-  a cancel from another thread during the latency wait, and the first of two accounts limited: its request answers the
-  429 and the next is served by the second. A second caller in another language is refused its layer's start, since a
+  a cancel from another thread during the latency wait and while a stream's `next` waits, and the first of two accounts
+  limited: its request answers the 429 and the next is served by the second. A second caller in another language is refused its layer's start, since a
   layer runs plugins of one language and only the c layer provides `forebay.provider`.
 
 ## Start from this template
@@ -121,7 +125,8 @@ Rename every identifier that says `provider-stub` or `stub`:
 - `src/plugin.c`: `ACTIONS_SERVICE` and the `PROVIDER_STUB_EXPORT` macro.
 - `src/stub_catalog.h`: `STUB_PROVIDER_NAME`, `STUB_DEFAULT_MODEL_ID`; `src/stub_catalog.c`: `NAMED_MODELS` and the
   `stub-<n>` and `Stub <n>` names past them.
-- `src/stub_serve.c` and `src/stub_serve.h`: the messages, `STUB_CANCELLED_MESSAGE` among them.
+- `src/stub_serve.c` and `src/stub_serve.h`: the messages, `STUB_CANCELLED_MESSAGE` and
+  `STUB_STREAM_CANCELLED_MESSAGE` among them.
 - `src/stub_provider.c`: the names its refusals give the operations, `provider-stub's models`, `provider-stub's handle`
   and `provider-stub's cancel`. `src/stub_calls.h`: `STUB_ENDED_MESSAGE`.
 - `src/stub_settings.c`: the `setting of provider-stub` refusal text.
@@ -130,7 +135,7 @@ Rename every identifier that says `provider-stub` or `stub`:
 - The `stub_` prefix of every function and type, and the names and expected texts in `test/`.
 
 The fixture knobs exist so other repos can make the stub misbehave on purpose. **Delete them for a real provider**:
-`fail_rate`, `latency_ms`, `model_count`, `streaming`, `response_text`, `rate_limit_account` and `rate_limit_until`, in `plugin.json`'s defaults and settings,
-`src/stub_settings.c`, `src/stub_rate_limit.c` and the code in `src/stub_serve.c`, `src/stub_catalog.c` and `src/stub_replies.c` that reads
-them. A real provider replaces the canned replies with calls to its upstream through `http`, and `login` with its own
+`fail_rate`, `latency_ms`, `stream_latency_ms`, `model_count`, `streaming`, `response_text`, `rate_limit_account` and
+`rate_limit_until`, in `plugin.json`'s defaults and settings, `src/stub_settings.c`, `src/stub_rate_limit.c` and the
+code in `src/stub_serve.c`, `src/stub_catalog.c` and `src/stub_replies.c` that reads them. A real provider replaces the canned replies with calls to its upstream through `http`, and `login` with its own
 sign-in.

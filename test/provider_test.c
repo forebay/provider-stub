@@ -435,21 +435,96 @@ static void cancels_only_the_call_its_token_names_when_two_run_together(void) {
     world_close(&world);
 }
 
-static void leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_after(void) {
+static void cancel_token(const stub_world *world, uint64_t token) {
+    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    cancel.token = token;
+    CHECK(world->definition->cancel(world->definition->context, &cancel, NULL) == SPISOR_OK);
+}
+
+/** The stream a request under `token` is answered with, the rest of the answer released. */
+static forebay_provider_stream *stream_under(stub_world *world, uint64_t token) {
+    forebay_provider_handle_answer answer;
+    CHECK(handled(world, token, 1, &answer) == SPISOR_OK);
+    CHECK(answer.kind == FOREBAY_PROVIDER_HANDLE_STREAM);
+    forebay_provider_stream *stream = answer.stream;
+    released(world, &answer);
+    return stream;
+}
+
+/** A next run on a thread of its own, for a test that cancels its call from another. */
+typedef struct reading {
+    const stub_world *world;
+    forebay_provider_stream *stream;
+    forebay_provider_next_answer next;
+} reading;
+
+static void next_on_thread(void *data) {
+    reading *call = data;
+    forebay_provider_next_answer empty = SPISOR_INIT(forebay_provider_next_answer);
+    call->next = empty;
+    CHECK(call->world->definition->next(call->world->definition->context, call->stream, &call->next) == SPISOR_OK);
+}
+
+static void expect_stream_cancelled(reading *call) {
+    if (call->next.kind != FOREBAY_PROVIDER_NEXT_FAILURE || call->next.failure == NULL ||
+        strcmp(call->next.failure, STUB_STREAM_CANCELLED_MESSAGE) != 0) {
+        check_fail("a cancelled stream", "answered kind %u: %s", call->next.kind,
+                   call->next.failure == NULL ? "(no failure)" : call->next.failure);
+    }
+}
+
+static void ends_a_stream_whose_next_waits_when_its_token_is_cancelled(void) {
+    stub_world world;
+    char id[ID_BYTES];
+    test_thread thread;
+    world_open(&world, "{\"stream_latency_ms\": 30000}");
+    world_login(&world, id, sizeof id);
+    reading call = {&world, stream_under(&world, 5), {0}};
+    double began = stub_clock_steady();
+    CHECK(start_test_thread(&thread, next_on_thread, &call));
+    stub_clock_pause(200);
+    cancel_token(&world, 6);
+    cancel_token(&world, 5);
+    join_test_thread(&thread);
+    CHECK(stub_clock_steady() - began < LONG_LATENCY / 2);
+    expect_stream_cancelled(&call);
+    world.definition->release_stream(world.definition->context, call.stream);
+    world_close(&world);
+}
+
+static void ends_a_stream_cancelled_between_two_events_and_forgets_its_token_at_the_release(void) {
     stub_world world;
     forebay_provider_handle_answer answer;
-    uint32_t kinds[16];
-    char text[256];
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    CHECK(handled(&world, 5, 1, &answer) == SPISOR_OK);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
-    cancel.token = 5;
-    CHECK(world.definition->cancel(world.definition->context, &cancel, NULL) == SPISOR_OK);
-    forebay_provider_stream *stream = answer.stream;
+    reading call = {&world, stream_under(&world, 5), {0}};
+    next_on_thread(&call);
+    CHECK(call.next.kind == FOREBAY_PROVIDER_NEXT_EVENT);
+    cancel_token(&world, 5);
+    for (int reads = 0; reads < 2; reads++) {
+        next_on_thread(&call);
+        expect_stream_cancelled(&call);
+    }
+    world.definition->release_stream(world.definition->context, call.stream);
+    cancel_token(&world, 5);
+    CHECK(handled(&world, 5, 0, &answer) == SPISOR_OK);
+    expect_response(&answer, DEFAULT_TEXT, "a later call under the token of a released stream");
     released(&world, &answer);
-    CHECK(stream != NULL && read_stream(&world, stream, kinds, text, sizeof text) == 6);
+    world_close(&world);
+}
+
+static void waits_before_each_event_of_a_stream(void) {
+    stub_world world;
+    uint32_t kinds[16];
+    char text[256];
+    char id[ID_BYTES];
+    world_open(&world, "{\"stream_latency_ms\": 20}");
+    world_login(&world, id, sizeof id);
+    forebay_provider_stream *stream = stream_under(&world, 5);
+    double began = stub_clock_steady();
+    CHECK(read_stream(&world, stream, kinds, text, sizeof text) == 6);
+    CHECK(stub_clock_steady() - began >= 6 * 20);
     world.definition->release_stream(world.definition->context, stream);
     world_close(&world);
 }
@@ -839,7 +914,9 @@ int main(void) {
     ends_a_call_early_when_it_is_cancelled_during_the_latency_wait();
     answers_a_cancel_of_a_token_it_does_not_know_and_changes_nothing();
     cancels_only_the_call_its_token_names_when_two_run_together();
-    leaves_a_stream_it_handed_back_whole_when_its_token_is_cancelled_after();
+    ends_a_stream_whose_next_waits_when_its_token_is_cancelled();
+    ends_a_stream_cancelled_between_two_events_and_forgets_its_token_at_the_release();
+    waits_before_each_event_of_a_stream();
     records_a_success_when_the_call_finished_and_not_when_it_claimed();
     a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next();
     each_account_in_turn_answers_429_and_then_the_soonest_reset();

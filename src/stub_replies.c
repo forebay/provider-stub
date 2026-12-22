@@ -31,6 +31,9 @@ struct forebay_provider_stream {
     size_t next;
     char *model;
     char *text;
+    stub_calls *calls;
+    stub_call *call;
+    double latency_milliseconds;
 };
 
 typedef struct stub_failure_block {
@@ -152,12 +155,28 @@ forebay_provider_stream *stub_canned_stream(const char *model, const char *respo
     return stream;
 }
 
-const forebay_ir_event *stub_stream_next(forebay_provider_stream *stream) {
-    return stream->next < EVENT_COUNT ? &stream->events[stream->next++] : NULL;
+void stub_stream_belongs_to(forebay_provider_stream *stream, stub_calls *calls, stub_call *call,
+                            double milliseconds) {
+    stream->calls = calls;
+    stream->call = call;
+    stream->latency_milliseconds = milliseconds;
+    stub_calls_streams(calls, call);
+}
+
+const forebay_ir_event *stub_stream_next(forebay_provider_stream *stream, int *cancelled) {
+    *cancelled = 0;
+    if (stream->next == EVENT_COUNT) {
+        return NULL;
+    }
+    *cancelled = !stub_calls_waited(stream->calls, stream->call, stream->latency_milliseconds);
+    return *cancelled ? NULL : &stream->events[stream->next++];
 }
 
 void stub_stream_release(forebay_provider_stream *stream) {
     if (stream != NULL) {
+        if (stream->call != NULL) {
+            stub_calls_end(stream->calls, stream->call);
+        }
         spisor_memory_release(stream->model);
         spisor_memory_release(stream->text);
         spisor_memory_release(stream);

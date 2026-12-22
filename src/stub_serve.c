@@ -25,7 +25,7 @@
 /** One request being served: what it reads, and the claim it made. */
 typedef struct serving {
     const stub_provider *provider;
-    const stub_call *call;
+    stub_call *call;
     const forebay_provider_handle_argument *argument;
     forebay_provider_handle_answer *answer;
     stub_settings settings;
@@ -181,7 +181,12 @@ static spisor_status canned(serving *request) {
     if (streams(request)) {
         answer->kind = FOREBAY_PROVIDER_HANDLE_STREAM;
         answer->stream = stub_canned_stream(model, request->settings.response_text);
-        return answer->stream == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+        if (answer->stream == NULL) {
+            return SPISOR_OUT_OF_MEMORY;
+        }
+        stub_stream_belongs_to(answer->stream, request->provider->calls, request->call,
+                               request->settings.stream_latency_milliseconds);
+        return SPISOR_OK;
     }
     answer->kind = FOREBAY_PROVIDER_HANDLE_RESPONSE;
     answer->response = stub_canned_response(model, request->settings.response_text);
@@ -230,7 +235,7 @@ static spisor_status empty_unless_ok(spisor_status status, forebay_provider_hand
     return status;
 }
 
-spisor_status stub_serve(const stub_provider *provider, const stub_call *call,
+spisor_status stub_serve(const stub_provider *provider, stub_call *call,
                          const forebay_provider_handle_argument *argument, forebay_provider_handle_answer *answer) {
     serving request;
     memset(&request, 0, sizeof request);

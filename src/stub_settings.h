@@ -33,6 +33,8 @@ typedef struct stub_settings {
     char *response_text;
     double model_count;
     double latency_milliseconds;
+    /** The wait before each event of a stream. */
+    double stream_latency_milliseconds;
     double fail_rate;
     stub_streaming streaming;
     /** The account id a rate limit answers for, STUB_EVERY_ACCOUNT, or NULL for none. */

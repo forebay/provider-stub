@@ -111,6 +111,7 @@ int stub_settings_read(const stub_setting_source *source, stub_settings *setting
                read_text(source, "response_text", &settings->response_text, refusal) &&
                read_number(source, "model_count", &settings->model_count, refusal) &&
                read_number(source, "latency_ms", &settings->latency_milliseconds, refusal) &&
+               read_number(source, "stream_latency_ms", &settings->stream_latency_milliseconds, refusal) &&
                read_number(source, "fail_rate", &settings->fail_rate, refusal) &&
                read_streaming(source, &settings->streaming, refusal) && read_rate_limit(source, settings, refusal);
     if (!read) {
