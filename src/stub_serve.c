@@ -29,6 +29,7 @@ typedef struct serving {
     const forebay_provider_handle_argument *argument;
     forebay_provider_handle_answer *answer;
     stub_settings settings;
+    /** When it claimed, which every wait it answers counts from. */
     double now;
     forebay_accounts_acquire_answer claim;
 } serving;
@@ -62,10 +63,13 @@ static void logged(const stub_hooks *hooks, stub_log_level level, const char *li
     }
 }
 
-/** Records how the request went on the claimed account; a report that fails is logged, and the answer still given. */
+/**
+ * Records how the request went on the claimed account, at the time it went so, which the latency wait may have put
+ * long after the claim; a report that fails is logged, and the answer still given.
+ */
 static void reported(const serving *request, uint32_t outcome, int has_reset_at, double reset_at) {
     const stub_hooks *hooks = &request->provider->hooks;
-    stub_report report = {request->claim.id, outcome, request->now, hooks->random(), has_reset_at, reset_at};
+    stub_report report = {request->claim.id, outcome, hooks->now(), hooks->random(), has_reset_at, reset_at};
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     if (stub_accounts_report(&hooks->accounts, &report, &refusal) != SPISOR_OK) {
         char line[LINE_BYTES];
