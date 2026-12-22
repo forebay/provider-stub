@@ -680,6 +680,25 @@ static void a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soones
     world_close(&world);
 }
 
+/** `accounts` never shortens a cooldown, so taking the limit back frees nobody it answered for already. */
+static void clearing_the_limit_leaves_an_account_it_answered_for_cooling(void) {
+    stub_world world;
+    forebay_provider_handle_answer limited;
+    forebay_provider_handle_answer cooling;
+    char id[ID_BYTES];
+    world_open(&world, "{}");
+    world_login(&world, id, sizeof id);
+    limit_until_later(&world, id);
+    CHECK(handled(&world, 1, 0, &limited) == SPISOR_OK);
+    world_set(&world, "{\"rate_limit_account\": \"\"}");
+    CHECK(handled(&world, 2, 0, &cooling) == SPISOR_OK);
+    expect_failure(&cooling, 503, "FOREBAY_REPLY_PROVIDER_FAILURE", "cooling down", "a limit taken back");
+    CHECK(cooling.failure != NULL && cooling.failure->retry_after_milliseconds == LIMIT_MILLISECONDS);
+    released(&world, &limited);
+    released(&world, &cooling);
+    world_close(&world);
+}
+
 #define LONG_ID_BYTES 600
 
 /** An `a` and then e with an acute accent in two bytes, over and over, which a cut at an even length would halve. */
@@ -761,7 +780,7 @@ static forebay_outcome_answer outcome_of(const forebay_ir_failure *failure) {
     return answer;
 }
 
-/** Routing falls back to the next chain entry on a rate limit and on nothing else a provider fails with. */
+/** Routing falls back to the next chain entry on a rate limit and on no other FAILURE; a THROWN falls back too. */
 static void routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none(void) {
     stub_world world;
     forebay_provider_handle_answer limited;
@@ -832,6 +851,7 @@ int main(void) {
     a_limit_leaves_the_503_to_an_account_cooling_on_an_error("stub-1@example.com");
     a_limit_leaves_the_503_to_an_account_cooling_on_an_error("*");
     a_limit_holds_no_account_that_is_disabled();
+    clearing_the_limit_leaves_an_account_it_answered_for_cooling();
     names_a_limited_account_whole_however_long_its_id();
     logs_a_failed_report_whole_however_long_the_id();
     writes_the_retry_after_of_a_reset_however_far();
