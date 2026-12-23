@@ -31,6 +31,7 @@ add_library(provider_stub_objects OBJECT
     src/stub_calls.c
     src/stub_catalog.c
     src/stub_clock.c
+    src/stub_offered.c
     src/stub_provider.c
     src/stub_rate_limit.c
     src/stub_replies.c

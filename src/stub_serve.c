@@ -193,9 +193,29 @@ static spisor_status canned(serving *request) {
     return answer->response == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
+static int reaches_account(const forebay_provider_handle_answer *answer) {
+    return spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, account));
+}
+
+/**
+ * Names the claimed account, so the caller can go on with another when it fails.
+ *
+ * @implNote Before it serves, since an answer that holds a stream cannot be taken back once memory runs out.
+ */
+static spisor_status name_account(const serving *request) {
+    if (!reaches_account(request->answer)) {
+        return SPISOR_OK;
+    }
+    request->answer->account = spisor_memory_duplicate_text(request->claim.id);
+    return request->answer->account == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
+}
+
 static spisor_status served_on_claim(serving *request, spisor_refusal *refusal) {
     if (!claimed_one_available(&request->claim)) {
         return nobody_available(request, refusal);
+    }
+    if (name_account(request) != SPISOR_OK) {
+        return SPISOR_OUT_OF_MEMORY;
     }
     if (stub_rate_limit_limits(&request->settings, request->claim.id, request->now)) {
         return limited(request);
@@ -210,12 +230,20 @@ static spisor_status served_on_claim(serving *request, spisor_refusal *refusal) 
     return canned(request);
 }
 
+/** The account the caller names, NULL for none and for an argument whose size ends before it. */
+static const char *asked_account(const forebay_provider_handle_argument *argument) {
+    return spisor_has_shape(argument->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_argument, account))
+               ? argument->account
+               : NULL;
+}
+
 static spisor_status served_with_settings(serving *request) {
     const stub_accounts *accounts = &request->provider->hooks.accounts;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     request->now = request->provider->hooks.now();
     spisor_status status =
-        stub_accounts_acquire(accounts, request->settings.strategy, request->now, &request->claim, &refusal);
+        stub_accounts_acquire(accounts, asked_account(request->argument), request->settings.strategy, request->now,
+                              &request->claim, &refusal);
     if (status == SPISOR_OK) {
         status = served_on_claim(request, &refusal);
     }
@@ -270,5 +298,9 @@ void stub_serve_release(forebay_provider_handle_answer *answer) {
     if (spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
         spisor_memory_release((char *)answer->message);
         answer->message = NULL;
+    }
+    if (reaches_account(answer)) {
+        spisor_memory_release((char *)answer->account);
+        answer->account = NULL;
     }
 }
