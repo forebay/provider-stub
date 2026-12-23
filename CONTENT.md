@@ -1,3 +1,41 @@
+It answers every request itself and never contacts an AI service. It can also fail, answer slowly or reach a limit when
+a test asks for that, so the way from an AI tool through forebay to a provider can be tried without a real account.
+
+This repository is a GitHub template: to write a provider of your own, start with a copy of it and follow
+[Start from this template](#start-from-this-template).
+
+## Part of
+
+- **weivel** is the plugin engine: it loads plugins of several languages and lets them use each other.
+  [weivel/core](https://github.com/weivel/core) is its core.
+- **spisor** installs and runs plugins for AI tools; its program `spisor-host` is in
+  [spisor/library](https://github.com/spisor/library).
+- **forebay** is the AI proxy built on both. What a provider has to answer is written in
+  [forebay-library](https://github.com/forebay/forebay-library). For a plugin that is no provider, start from
+  [plugin-stub](https://github.com/forebay/plugin-stub) instead.
+
+## State
+
+This version is not released. The releases up to 1.10.9 on GitHub are an older, different program.
+
+## Build and test
+
+You need CMake, a C compiler and [naula](https://github.com/naula/naula), which checks out the other repositories at the
+commits `repo.json` names.
+
+```
+naula siblings
+cmake -S . -B build
+cmake --build build --config Debug
+ctest --test-dir build --output-on-failure -C Debug
+```
+
+## Reference
+
+The rest is for people who work on this repository or build on it.
+
+## What this is
+
 A fake AI provider, the reference example of a provider plugin. It is a weivel plugin written in C, built as a shared
 library on weivel/c's layer, that provides forebay-library's `forebay.provider` contract (`include/forebay/provider.h`)
 and answers every request with a canned reply, so the account, routing and fallback pipeline can be proven end to end
@@ -82,14 +120,7 @@ another account or setting an earlier reset does not free an account the limit a
 until the reset it was reported with, and once the limit no longer runs or no longer names it the stub answers the 503.
 To have it serve before that, add another account with the login action or start from a fresh store.
 
-## Building and testing
-
-```
-naula siblings
-cmake -S . -B build
-cmake --build build --config Debug
-ctest --test-dir build --output-on-failure -C Debug
-```
+## How it is tested
 
 `forebay-library` with its nested `library`, and weivel's `core`, `standard`, `libffi` and `c`, `naula` and `download`,
 are checked out under `siblings/` at the commits `repo.json` pins. The plugin builds as `provider-stub.plugin` on every
@@ -125,6 +156,7 @@ Rename every identifier that says `provider-stub` or `stub`:
 - `plugin.json`: `importName`, `id`, `displayName`, `entry`, `services.provides`, the `actions.*.call.service` values,
   the `response_text` default and the `repo` block.
 - `repo.json`: `name`, `description`, `topics`. `.github/docs-config.yml`: `description`.
+- `CONTENT.md`: all of it, since the README is made from it.
 - `CMakeLists.txt`: the project, the targets and the `OUTPUT_NAME`, which must match `entry`.
 - `src/plugin.c`: `ACTIONS_SERVICE` and the `PROVIDER_STUB_EXPORT` macro.
 - `src/stub_catalog.h`: `STUB_PROVIDER_NAME`, `STUB_DEFAULT_MODEL_ID`; `src/stub_catalog.c`: `NAMED_MODELS` and the
