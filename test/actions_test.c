@@ -7,6 +7,7 @@
 #include "stub_world.h"
 
 #include "plugin_actions.h"
+#include "spisor/json_value.h"
 
 typedef struct listed_account {
     const char *id;
@@ -112,6 +113,21 @@ static void answers_a_failure_with_the_reason_the_store_gives(void) {
     world_close(&world);
 }
 
+/** Expects the call to have answered exactly the JSON `expected`, and releases its answer. */
+static void expect_json(weivel_c_operation_answer *answer, const char *expected) {
+    cJSON *wanted = cJSON_Parse(expected);
+    cJSON *got = NULL;
+    CHECK(wanted != NULL && spisor_json_of_value(result_of(answer), &got) == SPISOR_OK);
+    if (got == NULL || !json_equal(got, wanted)) {
+        char *text = cJSON_PrintUnformatted(got);
+        check_fail("list", "expected %s, got %s", expected, text == NULL ? "nothing" : text);
+        cJSON_free(text);
+    }
+    cJSON_Delete(wanted);
+    cJSON_Delete(got);
+    finished(answer);
+}
+
 static void expect_done(plugin_actions *actions, const char *name, const char *id) {
     weivel_c_operation_answer answer;
     if (called_with(actions, name, "account", id, &answer) != WEIVEL_C_STATUS_OK) {
@@ -188,15 +204,14 @@ static void a_limited_account_is_listed_with_when_it_frees(void) {
     spisor_refusal_release(&refusal);
     weivel_c_operation_answer answer;
     CHECK(called(&actions, "list", &answer) == WEIVEL_C_STATUS_OK);
-    const spisor_value *items = spisor_value_member(result_of(&answer), "items", 5);
-    CHECK(items != NULL && items->count == 1);
-    const spisor_value *until = items == NULL ? NULL : spisor_value_member(&items->items[0], "until", 5);
-    CHECK(until != NULL && until->number == world_now() + 60000);
-    const spisor_value *models = spisor_value_member(result_of(&answer), "models", 6);
-    CHECK(models != NULL && models->count == 3);
-    finished(&answer);
-    listed_account shown[] = {{"stub-1@example.com", "limited"}};
-    expect_listed(&actions, shown, 1);
+    char expected[512];
+    snprintf(expected, sizeof expected,
+             "{\"items\": [{\"id\": \"stub-1@example.com\", \"label\": \"stub-1@example.com\", \"state\": \"limited\", "
+             "\"until\": %.0f}], \"models\": [{\"id\": \"stub-model\", \"name\": \"Stub Default\"}, "
+             "{\"id\": \"stub-pro\", \"name\": \"Stub Pro\"}, {\"id\": \"stub-fast\", \"name\": \"Stub Fast\"}], "
+             "\"provider\": \"provider-stub\"}",
+             world_now() + 60000);
+    expect_json(&answer, expected);
     world_close(&world);
 }
 
