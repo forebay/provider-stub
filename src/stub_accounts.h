@@ -26,6 +26,20 @@ typedef struct stub_report {
     double reset_at;
 } stub_report;
 
+/** Lists the stored accounts into the empty `answer`, released with the service's release whatever is answered. */
+spisor_status stub_accounts_list(const stub_accounts *accounts, forebay_accounts_list_answer *answer,
+                                 spisor_refusal *refusal);
+
+/** How a listed account stands: its id, the listing's, until when it cools, 0 for not at all, and whether a limit is why. */
+typedef struct stub_account_state {
+    const char *id;
+    int is_enabled;
+    double cooling_until;
+    int is_rate_limited;
+} stub_account_state;
+
+stub_account_state stub_account_state_of(const spisor_value *account, double now);
+
 /** Whether the store holds an enabled account into `*any`; a cooling one counts, since it serves once it cools. */
 spisor_status stub_accounts_any_enabled(const stub_accounts *accounts, int *any, spisor_refusal *refusal);
 
@@ -55,8 +69,11 @@ spisor_status stub_accounts_pause(const stub_accounts *accounts, const char *id,
 /** Drops the account `id`; REFUSED for one the store does not hold. */
 spisor_status stub_accounts_remove(const stub_accounts *accounts, const char *id, spisor_refusal *refusal);
 
-/** Claims an account by `strategy` at `now` into the empty `answer`, released with the service's release. */
-spisor_status stub_accounts_acquire(const stub_accounts *accounts, uint32_t strategy, double now,
+/**
+ * Claims the account `id`, or one by `strategy` for NULL, at `now` into the empty `answer`, released with the service's
+ * release.
+ */
+spisor_status stub_accounts_acquire(const stub_accounts *accounts, const char *id, uint32_t strategy, double now,
                                     forebay_accounts_acquire_answer *answer, spisor_refusal *refusal);
 
 /** Records how a request went; an error cools the account by a short jittered backoff. */
