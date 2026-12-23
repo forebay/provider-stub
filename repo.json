@@ -7,7 +7,7 @@
       "account": "forebay"
     }
   ],
-  "description": "A fake provider in C with canned replies that proves the account and routing pipeline; not a real provider.",
+  "description": "A pretend AI provider with fixed answers, for tests and as the start of a real one.",
   "topics": [
     "ai",
     "ai-provider",
