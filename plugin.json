@@ -2,12 +2,9 @@
   "api": 1,
   "importName": "provider-stub",
   "id": "provider-stub",
-  "version": "3.0.0",
-  "language": "typescript",
-  "entry": "dist/plugin.js",
-  "bundle": {
-    "entry": "src/plugin.ts"
-  },
+  "version": "4.0.0",
+  "language": "c",
+  "entry": "provider-stub.plugin",
   "displayName": "Stub",
   "capabilities": {
     "provides": ["forebay.provider"],
@@ -15,7 +12,7 @@
   },
   "services": {
     "provides": ["provider-stub:accounts"],
-    "consumes": ["accounts", "anthropic", "weivel.config", "weivel.paths", "weivel.log"]
+    "consumes": ["accounts", "weivel.config", "weivel.paths", "weivel.log"]
   },
   "actions": {
     "login": {
@@ -25,12 +22,40 @@
         "method": "login"
       }
     },
+    "sign-in": {
+      "label": "Sign in with a code",
+      "inputs": {"code": {"type": "text", "label": "Code", "optional": true}},
+      "call": {"service": "provider-stub:accounts", "method": "signIn"}
+    },
     "accounts": {
       "label": "List demo accounts",
+      "answers": "items",
       "call": {
         "service": "provider-stub:accounts",
         "method": "list"
       }
+    },
+    "pause": {
+      "label": "Pause",
+      "item": "account",
+      "states": ["ready", "limited"],
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "pause"}
+    },
+    "resume": {
+      "label": "Resume",
+      "item": "account",
+      "states": ["paused"],
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "resume"}
+    },
+    "remove": {
+      "label": "Remove account",
+      "item": "account",
+      "tone": "danger",
+      "confirm": "Remove this account? It is signed out, and needs a new sign-in to come back.",
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "remove"}
     }
   },
   "config": {
@@ -40,8 +65,11 @@
       "response_text": "Hello from provider-stub: the provider pipeline works end to end.",
       "model_count": 3,
       "latency_ms": 0,
+      "stream_latency_ms": 0,
       "fail_rate": 0,
-      "streaming": null
+      "streaming": null,
+      "rate_limit_account": "",
+      "rate_limit_until": 0
     }
   },
   "settings": {
@@ -50,12 +78,15 @@
     "response_text": {"type": "text", "layer": "portable", "label": "Response text"},
     "model_count": {"type": "number", "layer": "portable", "label": "Model count"},
     "latency_ms": {"type": "number", "layer": "portable", "label": "Latency in milliseconds"},
+    "stream_latency_ms": {"type": "number", "layer": "portable", "label": "Latency of each stream event in milliseconds"},
     "fail_rate": {"type": "number", "layer": "portable", "label": "Failure rate"},
-    "streaming": {"type": "toggle", "layer": "portable", "label": "Streaming, unset to follow the request"}
+    "streaming": {"type": "toggle", "layer": "portable", "label": "Streaming, unset to follow the request"},
+    "rate_limit_account": {"type": "text", "layer": "portable", "label": "Account to answer rate limited, * for each in turn, empty for none"},
+    "rate_limit_until": {"type": "number", "layer": "portable", "label": "When the rate limit resets, in milliseconds since the Unix epoch"}
   },
   "repo": {
     "role": "Example reference provider",
     "category": "ai-provider",
-    "tech": ["typescript"]
+    "tech": ["c"]
   }
 }

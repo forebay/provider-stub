@@ -1,5 +1,7 @@
 kind: generic
-description: The reference provider, a weivel plugin answering forebay-library's forebay.provider contract with canned replies
-badges:
-  - npm-version
-  - npm-downloads
+description: "A pretend AI provider with fixed answers, for tests and as the start of a real one."
+sections:
+  - title
+  - description
+  - content
+  - license-badge
