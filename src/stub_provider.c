@@ -12,8 +12,8 @@
 #define MODELS_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_models_answer, storage)
 #define CANCEL_ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_cancel_argument, token)
 
-static spisor_status offered(const stub_provider *provider, forebay_provider_models_answer *answer,
-                             spisor_refusal *refusal) {
+spisor_status stub_provider_offer(const stub_provider *provider, forebay_provider_models_answer *answer,
+                                  spisor_refusal *refusal) {
     stub_settings settings;
     char *unread = NULL;
     if (!stub_settings_read(&provider->hooks.settings, &settings, &unread)) {
@@ -38,7 +38,7 @@ static spisor_status models(void *context, forebay_provider_models_answer *answe
     if (!stub_calls_enter(provider->calls)) {
         return spisor_refuse(refusal, STUB_ENDED_MESSAGE, NULL);
     }
-    spisor_status status = offered(provider, answer, refusal);
+    spisor_status status = stub_provider_offer(provider, answer, refusal);
     stub_calls_leave(provider->calls);
     return status;
 }

@@ -43,6 +43,13 @@ stub_provider *stub_provider_open(const stub_hooks *hooks);
  */
 void stub_provider_close(stub_provider *provider);
 
+/**
+ * Fills the empty `answer`, released with stub_catalog_release, with what the provider offers now, for a caller that
+ * entered its `calls` already: `models` would turn that one away once the provider is being closed.
+ */
+spisor_status stub_provider_offer(const stub_provider *provider, forebay_provider_models_answer *answer,
+                                  spisor_refusal *refusal);
+
 /** Frees a closed provider whose definition nobody holds. NULL does nothing. */
 void stub_provider_free(stub_provider *provider);
 

@@ -140,7 +140,8 @@ static int offer(activation *self, const char **why) {
     if (!accepted(provided, "forebay.provider could not be provided", why)) {
         return 0;
     }
-    plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider->calls, stub_clock_now);
+    plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider,
+                            stub_clock_now);
     weivel_c_status registered = weivel_c_context_register_methods(self->context, ACTIONS_SERVICE,
                                                                    &self->actions.methods, NULL, NULL, NULL);
     return accepted(registered, "the accounts actions could not be registered", why);

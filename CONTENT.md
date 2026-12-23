@@ -27,7 +27,10 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 - `src/stub_calls.c`: the calls by token, those whose stream is held among them, under one lock, the wait a cancellation
   ends from another thread, and the close that lets no further call in and waits for the running ones.
 - `src/stub_accounts.c` and `src/plugin_actions.c`: `login` adds `stub-<n>@example.com`, making the store's folder
-  first, and answers `{"added": <id>}`; `accounts` answers `{"accounts": [{"id", "enabled"}, ...]}`.
+  first, and answers `{"added": <id>}`; `sign-in` does the same for a pasted code, which its first
+  answer asks for with an address, as a real provider's does (the code is `stub-code`, and the address is an example's,
+  where nothing answers); `accounts` answers `{provider, items, models}`, the shape an interface reads of any plugin, an
+  account `ready`, `paused`, or `limited` with `until`; `pause`, `resume` and `remove` take an account's id.
 - `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_text.c`,
   `src/stub_clock.c`: the model list, the replies and failure bodies, the settings read through `weivel.config` at
   every call, texts made as long as they need to be, the system's time, the steady clock waits count on, and the dice.

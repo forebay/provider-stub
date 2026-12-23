@@ -117,13 +117,10 @@ static spisor_entry entry_of(const char *key, spisor_value value) {
     return entry;
 }
 
-static spisor_status upserted(const stub_accounts *accounts, const char *id, double now, spisor_refusal *refusal) {
-    spisor_value enabled = {SPISOR_VALUE_BOOLEAN, 1, 0, NULL, 0, NULL, NULL, 0};
-    spisor_value added_at = {SPISOR_VALUE_NUMBER, 0, now, NULL, 0, NULL, NULL, 0};
-    spisor_entry members[] = {entry_of("id", text_value(id)), entry_of("email", text_value(id)),
-                              entry_of("label", text_value(id)), entry_of("enabled", enabled),
-                              entry_of("addedAt", added_at)};
-    spisor_value account = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, sizeof members / sizeof members[0]};
+/** Lays the account `members` describes, its id among them, over the stored one, or adds it. */
+static spisor_status upserted(const stub_accounts *accounts, const spisor_entry *members, size_t count,
+                              spisor_refusal *refusal) {
+    spisor_value account = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, count};
     forebay_accounts_upsert_argument argument = SPISOR_INIT(forebay_accounts_upsert_argument);
     forebay_accounts_upsert_answer answer = SPISOR_INIT(forebay_accounts_upsert_answer);
     spisor_refusal service_refusal = SPISOR_INIT(spisor_refusal);
@@ -131,6 +128,15 @@ static spisor_status upserted(const stub_accounts *accounts, const char *id, dou
     argument.account = &account;
     spisor_status status = accounts->service->upsert(accounts->service->context, &argument, &answer, &service_refusal);
     return relayed(accounts->service, status, &service_refusal, refusal);
+}
+
+static spisor_status added(const stub_accounts *accounts, const char *id, double now, spisor_refusal *refusal) {
+    spisor_value enabled = {SPISOR_VALUE_BOOLEAN, 1, 0, NULL, 0, NULL, NULL, 0};
+    spisor_value added_at = {SPISOR_VALUE_NUMBER, 0, now, NULL, 0, NULL, NULL, 0};
+    spisor_entry members[] = {entry_of("id", text_value(id)), entry_of("email", text_value(id)),
+                              entry_of("label", text_value(id)), entry_of("enabled", enabled),
+                              entry_of("addedAt", added_at)};
+    return upserted(accounts, members, sizeof members / sizeof members[0], refusal);
 }
 
 static spisor_status folder_made(const stub_accounts *accounts, spisor_refusal *refusal) {
@@ -143,8 +149,8 @@ static spisor_status folder_made(const stub_accounts *accounts, spisor_refusal *
 
 static spisor_status added_answer(const char *id, spisor_value_tree *answer) {
     spisor_entry members[] = {entry_of("added", text_value(id))};
-    spisor_value added = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, 1};
-    return spisor_value_build(&added, answer);
+    spisor_value root = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, 1};
+    return spisor_value_build(&root, answer);
 }
 
 spisor_status stub_accounts_login(const stub_accounts *accounts, double now, spisor_value_tree *answer,
@@ -160,47 +166,80 @@ spisor_status stub_accounts_login(const stub_accounts *accounts, double now, spi
         status = folder_made(accounts, refusal);
     }
     if (status == SPISOR_OK) {
-        status = upserted(accounts, id, now, refusal);
+        status = added(accounts, id, now, refusal);
     }
     return status == SPISOR_OK ? added_answer(id, answer) : status;
 }
 
-/** Each record's id and whether it is enabled, in `pairs` of two entries each, `items` the records over them. */
-static spisor_status built_listing(const forebay_accounts_list_answer *listing, spisor_value_tree *answer) {
-    spisor_entry *pairs = spisor_memory_allocate_zeroed(listing->count * 2 + 1, sizeof *pairs);
-    spisor_value *items = spisor_memory_allocate_zeroed(listing->count + 1, sizeof *items);
-    spisor_status status = pairs == NULL || items == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-    size_t count = 0;
-    for (size_t index = 0; status == SPISOR_OK && index < listing->count; index++) {
-        const char *id = id_of(&listing->accounts[index]);
-        if (id != NULL) {
-            spisor_value enabled = {SPISOR_VALUE_BOOLEAN, (uint32_t)is_enabled(&listing->accounts[index]), 0, NULL,
-                                    0, NULL, NULL, 0};
-            pairs[count * 2] = entry_of("id", text_value(id));
-            pairs[count * 2 + 1] = entry_of("enabled", enabled);
-            spisor_value record = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, &pairs[count * 2], 2};
-            items[count++] = record;
-        }
+/** What an account's item says: its state, and beside a limit when it ends. */
+static int add_standing(cJSON *item, const spisor_value *account, double now) {
+    const limited_search any = {NULL, now};
+    if (!is_enabled(account)) {
+        return cJSON_AddStringToObject(item, "state", "paused") != NULL;
     }
-    spisor_value list = {SPISOR_VALUE_LIST, 0, 0, NULL, 0, items, NULL, count};
-    spisor_entry members[] = {entry_of("accounts", list)};
-    spisor_value root = {SPISOR_VALUE_RECORD, 0, 0, NULL, 0, NULL, members, 1};
-    if (status == SPISOR_OK) {
-        status = spisor_value_build(&root, answer);
+    if (!is_rate_limited(account, &any)) {
+        return cJSON_AddStringToObject(item, "state", "ready") != NULL &&
+               cJSON_AddStringToObject(item, "said", "signed in") != NULL;
     }
-    spisor_memory_release(pairs);
-    spisor_memory_release(items);
-    return status;
+    const spisor_value *until = spisor_value_member(account, "coolingDownUntil", 16);
+    return cJSON_AddStringToObject(item, "state", "limited") != NULL &&
+           cJSON_AddNumberToObject(item, "until", until->number) != NULL;
 }
 
-spisor_status stub_accounts_list(const stub_accounts *accounts, spisor_value_tree *answer, spisor_refusal *refusal) {
+static int add_item(cJSON *items, const spisor_value *account, double now) {
+    const char *id = id_of(account);
+    cJSON *item = id == NULL ? NULL : cJSON_CreateObject();
+    if (id == NULL) {
+        return 1;
+    }
+    if (!cJSON_AddItemToArray(items, item)) {
+        cJSON_Delete(item);
+        return 0;
+    }
+    return cJSON_AddStringToObject(item, "id", id) != NULL && cJSON_AddStringToObject(item, "label", id) != NULL &&
+           add_standing(item, account, now);
+}
+
+spisor_status stub_accounts_items(const stub_accounts *accounts, double now, cJSON *items, spisor_refusal *refusal) {
     forebay_accounts_list_answer listing = SPISOR_INIT(forebay_accounts_list_answer);
     spisor_status status = listed(accounts, &listing, refusal);
-    if (status == SPISOR_OK) {
-        status = built_listing(&listing, answer);
+    for (size_t index = 0; status == SPISOR_OK && index < listing.count; index++) {
+        status = add_item(items, &listing.accounts[index], now) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     }
     accounts->service->release_list_answer(accounts->service->context, &listing);
     return status;
+}
+
+/** Refuses an id the store does not hold. */
+static spisor_status known(const stub_accounts *accounts, const char *id, spisor_refusal *refusal) {
+    forebay_accounts_list_answer listing = SPISOR_INIT(forebay_accounts_list_answer);
+    spisor_status status = listed(accounts, &listing, refusal);
+    if (status == SPISOR_OK && !is_taken(&listing, id)) {
+        status = spisor_refuse(refusal, "there is no such account", "look at the list again, since it changed");
+    }
+    accounts->service->release_list_answer(accounts->service->context, &listing);
+    return status;
+}
+
+spisor_status stub_accounts_pause(const stub_accounts *accounts, const char *id, int paused, spisor_refusal *refusal) {
+    spisor_value enabled = {SPISOR_VALUE_BOOLEAN, !paused, 0, NULL, 0, NULL, NULL, 0};
+    spisor_entry members[] = {entry_of("id", text_value(id)), entry_of("enabled", enabled)};
+    spisor_status status = known(accounts, id, refusal);
+    return status == SPISOR_OK ? upserted(accounts, members, sizeof members / sizeof members[0], refusal) : status;
+}
+
+spisor_status stub_accounts_remove(const stub_accounts *accounts, const char *id, spisor_refusal *refusal) {
+    forebay_accounts_remove_argument argument = SPISOR_INIT(forebay_accounts_remove_argument);
+    forebay_accounts_remove_answer answer = SPISOR_INIT(forebay_accounts_remove_answer);
+    spisor_refusal service_refusal = SPISOR_INIT(spisor_refusal);
+    spisor_status status = known(accounts, id, refusal);
+    if (status != SPISOR_OK) {
+        return status;
+    }
+    argument.store = accounts->store;
+    argument.id = id;
+    status = accounts->service->remove(accounts->service->context, &argument, &answer, &service_refusal);
+    return relayed(accounts->service, status, &service_refusal, refusal);
 }
 
 spisor_status stub_accounts_acquire(const stub_accounts *accounts, uint32_t strategy, double now,
