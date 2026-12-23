@@ -22,12 +22,40 @@
         "method": "login"
       }
     },
+    "sign-in": {
+      "label": "Sign in with a code",
+      "inputs": {"code": {"type": "text", "label": "Code", "optional": true}},
+      "call": {"service": "provider-stub:accounts", "method": "signIn"}
+    },
     "accounts": {
       "label": "List demo accounts",
+      "answers": "items",
       "call": {
         "service": "provider-stub:accounts",
         "method": "list"
       }
+    },
+    "pause": {
+      "label": "Pause",
+      "item": "account",
+      "states": ["ready", "limited"],
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "pause"}
+    },
+    "resume": {
+      "label": "Resume",
+      "item": "account",
+      "states": ["paused"],
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "resume"}
+    },
+    "remove": {
+      "label": "Remove account",
+      "item": "account",
+      "tone": "danger",
+      "confirm": "Remove this account? It is signed out, and needs a new sign-in to come back.",
+      "inputs": {"account": {"type": "text", "label": "Account id"}},
+      "call": {"service": "provider-stub:accounts", "method": "remove"}
     }
   },
   "config": {

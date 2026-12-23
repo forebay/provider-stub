@@ -1,6 +1,7 @@
 #ifndef PROVIDER_STUB_ACCOUNTS_H
 #define PROVIDER_STUB_ACCOUNTS_H
 
+#include "cJSON.h"
 #include "forebay/accounts.h"
 #include "spisor/value.h"
 
@@ -42,8 +43,17 @@ spisor_status stub_accounts_any_rate_limited(const stub_accounts *accounts, cons
 spisor_status stub_accounts_login(const stub_accounts *accounts, double now, spisor_value_tree *answer,
                                   spisor_refusal *refusal);
 
-/** Builds `{"accounts": [{"id": <id>, "enabled": <whether>}, ...]}` into the empty `answer`, in store order. */
-spisor_status stub_accounts_list(const stub_accounts *accounts, spisor_value_tree *answer, spisor_refusal *refusal);
+/**
+ * Adds an item for each account to `items`, in store order, as an interface reads a plugin's items: `ready`, `paused`, or
+ * `limited` with `until` for one reported rate limited and still cooling at `now`.
+ */
+spisor_status stub_accounts_items(const stub_accounts *accounts, double now, cJSON *items, spisor_refusal *refusal);
+
+/** Pauses the account `id`, so no request claims it, or resumes it; REFUSED for one the store does not hold. */
+spisor_status stub_accounts_pause(const stub_accounts *accounts, const char *id, int paused, spisor_refusal *refusal);
+
+/** Drops the account `id`; REFUSED for one the store does not hold. */
+spisor_status stub_accounts_remove(const stub_accounts *accounts, const char *id, spisor_refusal *refusal);
 
 /** Claims an account by `strategy` at `now` into the empty `answer`, released with the service's release. */
 spisor_status stub_accounts_acquire(const stub_accounts *accounts, uint32_t strategy, double now,

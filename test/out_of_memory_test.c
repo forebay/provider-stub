@@ -153,6 +153,10 @@ static outcome list(void) {
     return method("list");
 }
 
+static outcome sign_in(void) {
+    return method("signIn");
+}
+
 static outcome activation(void) {
     const char *why = NULL;
     uint32_t answer = host_activate(1, &why);
@@ -255,6 +259,7 @@ static const failing_call FAILING_CALLS[] = {
     {"models after the deactivation", "{}", DEACTIVATED, models},
     {"login", "{}", AVAILABLE, login},
     {"list", "{}", AVAILABLE, list},
+    {"asking for the code", "{}", AVAILABLE, sign_in},
 };
 
 int main(void) {
