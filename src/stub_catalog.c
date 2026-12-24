@@ -22,6 +22,9 @@ static const named_model NAMED_MODELS[] = {
     {"stub-fast", "Stub Fast"},
 };
 
+/** The stub answers whatever it is sent with the same text, so a request to it may hold anything. */
+static const char *const TAKES[] = {"image", "tools", "thinking"};
+
 #define NAMED_MODEL_COUNT (sizeof NAMED_MODELS / sizeof NAMED_MODELS[0])
 
 /** The models and the ids and names past the named ones, which `stub-<n>` and `Stub <n>` spell. */
@@ -79,6 +82,9 @@ static void fill_model(catalog_storage *storage, size_t index) {
     model->context = CONTEXT_WINDOW;
     model->has_output = 1;
     model->output = OUTPUT_LIMIT;
+    model->has_takes = 1;
+    model->takes = TAKES;
+    model->take_count = sizeof TAKES / sizeof TAKES[0];
 }
 
 spisor_status stub_catalog_fill(double count, int serving, forebay_connector_models_answer *answer) {

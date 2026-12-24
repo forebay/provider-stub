@@ -18,6 +18,7 @@
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
 
+#include "connector_call.h"
 #include "forebay/connector.h"
 #include "threads.h"
 
@@ -137,7 +138,7 @@ static void summarise_stream(const forebay_connector_definition *connector, fore
     const char *failure = "";
     for (;;) {
         forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
-        if (connector->next(connector->context, stream, &next) != SPISOR_OK ||
+        if (connector_next(connector, stream, &next) != SPISOR_OK ||
             next.kind != FOREBAY_CONNECTOR_NEXT_EVENT) {
             failure = next.kind == FOREBAY_CONNECTOR_NEXT_FAILURE ? next.failure : "";
             break;

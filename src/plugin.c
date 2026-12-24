@@ -33,6 +33,7 @@
 #define ACTIONS_SERVICE "connector-stub:accounts"
 #define STORE_FILE "accounts.json"
 #define OUT_OF_MEMORY "out of memory"
+#define NO_SERVICE(id) "the host offers the plugin no service " id
 #define NO_FOLDER "the host names no folder for the plugin"
 #define NO_CONFIG "the host offers the plugin no config that can read a setting whole"
 
@@ -106,7 +107,7 @@ static int find_store(activation *self, const char **why) {
 static int open_connector(activation *self, const char **why) {
     stub_hooks hooks;
     memset(&hooks, 0, sizeof hooks);
-    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, OUT_OF_MEMORY, why);
+    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, NO_SERVICE(ACCOUNTS_SERVICE), why);
     if (hooks.accounts.service == NULL) {
         return 0;
     }
@@ -118,7 +119,7 @@ static int open_connector(activation *self, const char **why) {
         *why = NO_CONFIG;
         return 0;
     }
-    hooks.log_data = service(self->context, WEIVEL_STANDARD_SERVICE_LOG, OUT_OF_MEMORY, why);
+    hooks.log_data = service(self->context, WEIVEL_STANDARD_SERVICE_LOG, NO_SERVICE(WEIVEL_STANDARD_SERVICE_LOG), why);
     if (hooks.log_data == NULL) {
         return 0;
     }

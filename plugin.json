@@ -1,7 +1,7 @@
 {
   "importName": "connector-stub",
   "id": "connector-stub",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "language": "c",
   "contracts": {
     "weivel.c": 1,

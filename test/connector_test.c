@@ -4,6 +4,7 @@
  * the catalog, every way a request is answered, the settings, and cancellation from another thread.
  */
 
+#include "connector_call.h"
 #include "stub_world.h"
 
 #include "forebay/reply.h"
@@ -104,6 +105,7 @@ static void catalog_ids(stub_world *world, char *ids, size_t capacity, forebay_c
     CHECK(world->definition->models(world->definition->context, answer, &refusal) == SPISOR_OK);
     ids[0] = '\0';
     for (size_t index = 0; index < answer->model_count; index++) {
+        CHECK(answer->models[index].has_takes == 1 && strcmp(answer->models[index].takes[0], "image") == 0);
         size_t used = strlen(ids);
         snprintf(ids + used, capacity - used, "%s%s", index == 0 ? "" : " ", answer->models[index].id);
     }
@@ -284,7 +286,7 @@ static size_t read_stream(stub_world *world, forebay_connector_stream *stream, u
     text[0] = '\0';
     for (;;) {
         forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
-        CHECK(world->definition->next(world->definition->context, stream, &next) == SPISOR_OK);
+        CHECK(connector_next(world->definition, stream, &next) == SPISOR_OK);
         if (next.kind != FOREBAY_CONNECTOR_NEXT_EVENT || count == 16) {
             CHECK(next.kind == FOREBAY_CONNECTOR_NEXT_END);
             return count;
@@ -462,7 +464,7 @@ static void next_on_thread(void *data) {
     reading *call = data;
     forebay_connector_next_answer empty = SPISOR_INIT(forebay_connector_next_answer);
     call->next = empty;
-    CHECK(call->world->definition->next(call->world->definition->context, call->stream, &call->next) == SPISOR_OK);
+    CHECK(connector_next(call->world->definition, call->stream, &call->next) == SPISOR_OK);
 }
 
 static void expect_stream_cancelled(reading *call) {

@@ -4,6 +4,7 @@
  * still run in the plugin, and what they answered is released through the connector's definition only after it.
  */
 
+#include "connector_call.h"
 #include "plugin_host.h"
 #include "stub_connector.h"
 #include "stub_text.h"
@@ -165,7 +166,7 @@ static size_t events_left(const forebay_connector_definition *connector, forebay
     size_t count = 0;
     for (;;) {
         forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
-        CHECK(connector->next(connector->context, stream, &next) == SPISOR_OK);
+        CHECK(connector_next(connector, stream, &next) == SPISOR_OK);
         if (next.kind != FOREBAY_CONNECTOR_NEXT_EVENT) {
             return count;
         }
