@@ -96,7 +96,7 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
     host_deactivate(0);
     int reaches = host_reaches();
     spisor_mutex_lock(&host.lock);
-    CHECK(strstr(host.log, STUB_CANCELLED_MESSAGE) != NULL);
+    CHECK(strstr(host.log, "info " STUB_CANCELLED_MESSAGE) != NULL);
     spisor_mutex_unlock(&host.lock);
     join_test_thread(&thread);
     CHECK(stub_clock_steady() - began < LONG_LATENCY_MILLISECONDS / 2);
@@ -252,6 +252,17 @@ static void an_activation_the_host_has_no_memory_for_says_so(const char *reach) 
     host_close();
 }
 
+static void an_activation_at_a_host_without_a_log_says_so(void) {
+    host_open("{}");
+    host.lacks = WEIVEL_STANDARD_SERVICE_LOG;
+    const char *why = NULL;
+    CHECK(host_activate(0, &why) == WEIVEL_C_ENTRY_FAILED);
+    CHECK(why != NULL && strcmp(why, "the host offers the plugin no log") == 0);
+    CHECK(host.provided == NULL);
+    host_deactivate(0);
+    host_close();
+}
+
 static void call_again_and_again(void *data) {
     const forebay_provider_definition *provider = data;
     for (size_t index = 0; index < CALLS_EACH; index++) {
@@ -294,9 +305,11 @@ int main(void) {
     an_activation_the_host_has_no_memory_for_says_so("accounts");
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_CONFIG);
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_PATHS);
+    an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_LOG);
     an_activation_the_host_has_no_memory_for_says_so("folder");
     an_activation_the_host_has_no_memory_for_says_so("provide");
     an_activation_the_host_has_no_memory_for_says_so("register");
+    an_activation_at_a_host_without_a_log_says_so();
     deactivates_under_many_callers();
     return check_summary("plugin_test");
 }
