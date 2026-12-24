@@ -18,6 +18,7 @@
 #include "spisor/path.h"
 #include "stub_clock.h"
 #include "stub_provider.h"
+#include "stub_text.h"
 
 #if defined(_WIN32)
 #define PROVIDER_STUB_EXPORT __declspec(dllexport)
@@ -74,7 +75,11 @@ static void *service(weivel_c_context *context, const char *id, const char *miss
 static void log_line(void *data, stub_log_level level, const char *line) {
     const weivel_standard_log *log = data;
     uint32_t standard_level = level == STUB_LOG_WARNING ? WEIVEL_STANDARD_LOG_WARN : WEIVEL_STANDARD_LOG_INFO;
-    log->write(log->context, standard_level, line, NULL, NULL);
+    char *plain = log == NULL ? NULL : stub_line(line);
+    if (plain != NULL) {
+        log->write(log->context, standard_level, plain, NULL, NULL);
+    }
+    spisor_memory_release(plain);
 }
 
 /** The plugin's folder and the store file in it; 0 with `*why` set when the host names no folder. */

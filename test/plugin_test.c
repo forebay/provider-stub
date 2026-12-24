@@ -5,6 +5,8 @@
  */
 
 #include "plugin_host.h"
+#include "stub_provider.h"
+#include "stub_text.h"
 
 #include "stub_calls.h"
 #include "stub_serve.h"
@@ -252,6 +254,30 @@ static void an_activation_the_host_has_no_memory_for_says_so(const char *reach) 
     host_close();
 }
 
+/** An account's id is read from a file anybody may edit, so a line may not carry what it holds as it is there. */
+static void a_line_is_one_line_and_none_follows_the_deactivation(void) {
+    host_open("{}");
+    activated(0);
+    const stub_hooks *hooks = &((const stub_provider *)host.provided)->hooks;
+    hooks->log(hooks->log_data, STUB_LOG_WARNING, "one\r\nline\x7f");
+    CHECK(strcmp(host.log, "warn one  line \n") == 0);
+    char endless[2 * STUB_LONGEST_LINE];
+    memset(endless, 'n', sizeof endless);
+    endless[sizeof endless - 1] = '\0';
+    host.log[0] = '\0';
+    hooks->log(hooks->log_data, STUB_LOG_INFO, endless);
+    CHECK(strlen(host.log) == strlen("info \n") + STUB_LONGEST_LINE);
+    host.log[0] = '\0';
+    hooks->log(hooks->log_data, STUB_LOG_INFO, "\xff");
+    CHECK(strcmp(host.log, "info ?\n") == 0);
+    host_deactivate(0);
+    CHECK(hooks->log_data == NULL);
+    int reaches = host_reaches();
+    hooks->log(hooks->log_data, STUB_LOG_WARNING, "too late");
+    CHECK(host_reaches() == reaches);
+    host_close();
+}
+
 static void an_activation_at_a_host_without_a_log_says_so(void) {
     host_open("{}");
     host.lacks = WEIVEL_STANDARD_SERVICE_LOG;
@@ -309,6 +335,7 @@ int main(void) {
     an_activation_the_host_has_no_memory_for_says_so("folder");
     an_activation_the_host_has_no_memory_for_says_so("provide");
     an_activation_the_host_has_no_memory_for_says_so("register");
+    a_line_is_one_line_and_none_follows_the_deactivation();
     an_activation_at_a_host_without_a_log_says_so();
     deactivates_under_many_callers();
     return check_summary("plugin_test");
