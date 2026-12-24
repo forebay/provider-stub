@@ -186,6 +186,7 @@ stub_provider *stub_provider_open(const stub_hooks *hooks) {
 
 void stub_provider_close(stub_provider *provider) {
     stub_calls_close(provider->calls);
+    provider->hooks.log_data = NULL;
 }
 
 void stub_provider_free(stub_provider *provider) {
