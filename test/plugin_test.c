@@ -5,6 +5,8 @@
  */
 
 #include "plugin_host.h"
+#include "stub_provider.h"
+#include "stub_text.h"
 
 #include "stub_calls.h"
 #include "stub_serve.h"
@@ -96,7 +98,7 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
     host_deactivate(0);
     int reaches = host_reaches();
     spisor_mutex_lock(&host.lock);
-    CHECK(strstr(host.log, STUB_CANCELLED_MESSAGE) != NULL);
+    CHECK(strstr(host.log, "info " STUB_CANCELLED_MESSAGE) != NULL);
     spisor_mutex_unlock(&host.lock);
     join_test_thread(&thread);
     CHECK(stub_clock_steady() - began < LONG_LATENCY_MILLISECONDS / 2);
@@ -252,6 +254,41 @@ static void an_activation_the_host_has_no_memory_for_says_so(const char *reach) 
     host_close();
 }
 
+/** An account's id is read from a file anybody may edit, so a line may not carry what it holds as it is there. */
+static void a_line_is_one_line_and_none_follows_the_deactivation(void) {
+    host_open("{}");
+    activated(0);
+    const stub_hooks *hooks = &((const stub_provider *)host.provided)->hooks;
+    hooks->log(hooks->log_data, STUB_LOG_WARNING, "one\r\nline\x7f");
+    CHECK(strcmp(host.log, "warn one  line \n") == 0);
+    char endless[2 * STUB_LONGEST_LINE];
+    memset(endless, 'n', sizeof endless);
+    endless[sizeof endless - 1] = '\0';
+    host.log[0] = '\0';
+    hooks->log(hooks->log_data, STUB_LOG_INFO, endless);
+    CHECK(strlen(host.log) == strlen("info \n") + STUB_LONGEST_LINE);
+    host.log[0] = '\0';
+    hooks->log(hooks->log_data, STUB_LOG_INFO, "\xff");
+    CHECK(strcmp(host.log, "info ?\n") == 0);
+    host_deactivate(0);
+    CHECK(hooks->log_data == NULL);
+    int reaches = host_reaches();
+    hooks->log(hooks->log_data, STUB_LOG_WARNING, "too late");
+    CHECK(host_reaches() == reaches);
+    host_close();
+}
+
+static void an_activation_at_a_host_without_a_log_says_so(void) {
+    host_open("{}");
+    host.lacks = WEIVEL_STANDARD_SERVICE_LOG;
+    const char *why = NULL;
+    CHECK(host_activate(0, &why) == WEIVEL_C_ENTRY_FAILED);
+    CHECK(why != NULL && strcmp(why, "the host offers the plugin no log") == 0);
+    CHECK(host.provided == NULL);
+    host_deactivate(0);
+    host_close();
+}
+
 static void call_again_and_again(void *data) {
     const forebay_provider_definition *provider = data;
     for (size_t index = 0; index < CALLS_EACH; index++) {
@@ -294,9 +331,12 @@ int main(void) {
     an_activation_the_host_has_no_memory_for_says_so("accounts");
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_CONFIG);
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_PATHS);
+    an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_LOG);
     an_activation_the_host_has_no_memory_for_says_so("folder");
     an_activation_the_host_has_no_memory_for_says_so("provide");
     an_activation_the_host_has_no_memory_for_says_so("register");
+    a_line_is_one_line_and_none_follows_the_deactivation();
+    an_activation_at_a_host_without_a_log_says_so();
     deactivates_under_many_callers();
     return check_summary("plugin_test");
 }

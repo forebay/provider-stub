@@ -36,9 +36,12 @@ typedef struct plugin_host {
     forebay_accounts_definition accounts;
     weivel_standard_paths paths;
     weivel_standard_config config;
+    weivel_standard_log logged;
     const forebay_provider_definition *provided;
     const weivel_c_methods *methods;
     int refuses_methods;
+    /** The id of a service the host does not offer, NULL for none. */
+    const char *lacks;
     /** The one reach into the host that runs out of memory: a service's id, "folder", "provide" or "register". */
     const char *out_of_memory_at;
     spisor_mutex lock;
@@ -124,6 +127,19 @@ static inline void host_release_tree(void *context, weivel_standard_value_tree *
     tree->storage = NULL;
 }
 
+static inline weivel_status host_write_log(void *context, uint32_t level, const char *message,
+                                    const weivel_standard_value *fields, weivel_standard_service_refusal *refusal) {
+    CHECK(context == &host && fields == NULL && refusal == NULL);
+    CHECK(level == WEIVEL_STANDARD_LOG_WARN || level == WEIVEL_STANDARD_LOG_INFO);
+    spisor_mutex_lock(&host.lock);
+    host.reaches++;
+    size_t used = strlen(host.log);
+    snprintf(host.log + used, sizeof host.log - used, "%s %s\n", level == WEIVEL_STANDARD_LOG_WARN ? "warn" : "info",
+             message);
+    spisor_mutex_unlock(&host.lock);
+    return WEIVEL_STATUS_OK;
+}
+
 weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const char *id, void **service,
                                              weivel_c_refusal *refusal) {
     (void)context;
@@ -132,21 +148,23 @@ weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const ch
         *service = NULL;
         return WEIVEL_C_STATUS_OUT_OF_MEMORY;
     }
+    if (host.lacks != NULL && strcmp(host.lacks, id) == 0) {
+        *service = NULL;
+        return WEIVEL_C_STATUS_NONE;
+    }
     *service = strcmp(id, "accounts") == 0                        ? (void *)&host.accounts
                : strcmp(id, WEIVEL_STANDARD_SERVICE_PATHS) == 0  ? (void *)&host.paths
                : strcmp(id, WEIVEL_STANDARD_SERVICE_CONFIG) == 0 ? (void *)&host.config
+               : strcmp(id, WEIVEL_STANDARD_SERVICE_LOG) == 0    ? (void *)&host.logged
                                                                  : NULL;
     return *service != NULL ? WEIVEL_C_STATUS_OK : WEIVEL_C_STATUS_NONE;
 }
 
+/** @implNote The real host prints this one to its own standard error, which nobody sees beside an application. */
 weivel_c_status weivel_c_context_log(weivel_c_context *context, uint32_t level, const char *text) {
     (void)context;
     (void)level;
-    spisor_mutex_lock(&host.lock);
-    host.reaches++;
-    size_t used = strlen(host.log);
-    snprintf(host.log + used, sizeof host.log - used, "%s\n", text);
-    spisor_mutex_unlock(&host.lock);
+    check_fail("the context's log", "was given \"%s\", which no file keeps", text);
     return WEIVEL_C_STATUS_OK;
 }
 
@@ -190,6 +208,9 @@ static inline void host_open(const char *overrides) {
     host.config.size = (uint32_t)sizeof host.config;
     host.config.get_tree = host_get_tree;
     host.config.release_tree = host_release_tree;
+    host.logged.size = (uint32_t)sizeof host.logged;
+    host.logged.context = &host;
+    host.logged.write = host_write_log;
     host.entry.size = (uint32_t)sizeof host.entry;
     CHECK(weivel_c_plugin_entry(&host.entry) == WEIVEL_C_STATUS_OK);
 }

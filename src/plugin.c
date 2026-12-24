@@ -18,6 +18,7 @@
 #include "spisor/path.h"
 #include "stub_clock.h"
 #include "stub_provider.h"
+#include "stub_text.h"
 
 #if defined(_WIN32)
 #define PROVIDER_STUB_EXPORT __declspec(dllexport)
@@ -35,6 +36,7 @@
 #define NO_FOLDER "the host names no folder for the plugin"
 #define NO_ACCOUNTS "the host offers the plugin no accounts service: forebay-library must be installed"
 #define NO_CONFIG "the host offers the plugin no config that can read a setting whole"
+#define NO_LOG "the host offers the plugin no log"
 
 /**
  * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the provider and the
@@ -69,8 +71,15 @@ static void *service(weivel_c_context *context, const char *id, const char *miss
     return found;
 }
 
+/** @implNote The context's own log ends in the host's standard error, which no file keeps and nobody is shown. */
 static void log_line(void *data, stub_log_level level, const char *line) {
-    weivel_c_context_log(data, level == STUB_LOG_WARNING ? WEIVEL_LOG_WARNING : WEIVEL_LOG_INFO, line);
+    const weivel_standard_log *log = data;
+    uint32_t standard_level = level == STUB_LOG_WARNING ? WEIVEL_STANDARD_LOG_WARN : WEIVEL_STANDARD_LOG_INFO;
+    char *plain = log == NULL ? NULL : stub_line(line);
+    if (plain != NULL) {
+        log->write(log->context, standard_level, plain, NULL, NULL);
+    }
+    spisor_memory_release(plain);
 }
 
 /** The plugin's folder and the store file in it; 0 with `*why` set when the host names no folder. */
@@ -95,7 +104,7 @@ static int find_store(activation *self, const char **why) {
     return 1;
 }
 
-/** The provider over the accounts service and the config; 0 with `*why` set when the host offers either not. */
+/** The provider over the accounts service, the config and the log; 0 with `*why` set when the host lacks one. */
 static int open_provider(activation *self, const char **why) {
     stub_hooks hooks;
     memset(&hooks, 0, sizeof hooks);
@@ -111,6 +120,10 @@ static int open_provider(activation *self, const char **why) {
         *why = NO_CONFIG;
         return 0;
     }
+    hooks.log_data = service(self->context, WEIVEL_STANDARD_SERVICE_LOG, NO_LOG, why);
+    if (hooks.log_data == NULL) {
+        return 0;
+    }
     hooks.accounts.store = self->store;
     hooks.accounts.folder = self->folder;
     hooks.settings.data = (void *)config;
@@ -118,7 +131,6 @@ static int open_provider(activation *self, const char **why) {
     hooks.now = stub_clock_now;
     hooks.random = stub_random_fraction;
     hooks.log = log_line;
-    hooks.log_data = self->context;
     self->provider = stub_provider_open(&hooks);
     if (self->provider == NULL) {
         *why = OUT_OF_MEMORY;

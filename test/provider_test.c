@@ -886,6 +886,63 @@ static void refuses_an_argument_short_of_its_first_shape(void) {
     world_close(&world);
 }
 
+/** Expects the accounts as `<n>:+` for one that is free, `<n>:<milliseconds>` for a limit and `<n>:-` else. */
+static void expect_accounts(stub_world *world, const char *expected) {
+    forebay_provider_accounts_argument argument = SPISOR_INIT(forebay_provider_accounts_argument);
+    forebay_provider_accounts_answer answer = SPISOR_INIT(forebay_provider_accounts_answer);
+    char told[256] = "";
+    argument.model = "stub-model";
+    CHECK(world->definition->accounts(world->definition->context, &argument, &answer, NULL) == SPISOR_OK);
+    for (size_t index = 0; index < answer.count; index++) {
+        const forebay_provider_account *account = &answer.accounts[index];
+        char stands[64];
+        snprintf(stands, sizeof stands, "%.0f", account->available_at - world_clock);
+        snprintf(told + strlen(told), sizeof told - strlen(told), "%s%c:%s", index == 0 ? "" : " ",
+                 account->id[strlen("stub-")], account->available ? "+" : account->knows_available_at ? stands : "-");
+    }
+    world->definition->release_accounts_answer(world->definition->context, &answer);
+    CHECK(answer.accounts == NULL && answer.count == 0 && answer.storage == NULL);
+    if (strcmp(told, expected) != 0) {
+        check_fail(expected, "the accounts are %s", told);
+    }
+}
+
+/** Serves on `account`, NULL for the pool's own pick, expecting `kind` from the account `named`. */
+static void expect_served_on(stub_world *world, const char *account, uint32_t kind, const char *named) {
+    forebay_ir_request request;
+    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
+    forebay_provider_handle_answer answer = SPISOR_INIT(forebay_provider_handle_answer);
+    memset(&request, 0, sizeof request);
+    request.size = (uint32_t)sizeof request;
+    argument.request = &request;
+    argument.account = account;
+    CHECK(world->definition->handle(world->definition->context, &argument, &answer, NULL) == SPISOR_OK);
+    if (answer.kind != kind || answer.account == NULL || strcmp(answer.account, named) != 0) {
+        check_fail(named, "answered kind %u on %s", answer.kind, answer.account == NULL ? "(none)" : answer.account);
+    }
+    released(world, &answer);
+}
+
+/** What a proxy goes on with in the same request, once the account that was picked is limited. */
+static void names_the_account_that_failed_and_serves_on_the_one_it_is_told(void) {
+    stub_world world;
+    char first[64];
+    char second[64];
+    world_open(&world, "{}");
+    expect_accounts(&world, "");
+    world_login(&world, first, sizeof first);
+    world_login(&world, second, sizeof second);
+    expect_accounts(&world, "1:+ 2:+");
+    limit_until_later(&world, first);
+    expect_served_on(&world, NULL, FOREBAY_PROVIDER_HANDLE_FAILURE, first);
+    expect_accounts(&world, "1:60000 2:+");
+    forebay_provider_accounts_argument malformed = SPISOR_INIT(forebay_provider_accounts_argument);
+    forebay_provider_accounts_answer answer = SPISOR_INIT(forebay_provider_accounts_answer);
+    CHECK(world.definition->accounts(world.definition->context, &malformed, &answer, NULL) == SPISOR_MALFORMED);
+    expect_served_on(&world, second, FOREBAY_PROVIDER_HANDLE_RESPONSE, second);
+    world_close(&world);
+}
+
 int main(void) {
     spisor_json_use_library_allocator();
     offers_no_models_before_an_account_logs_in_and_its_stub_models_after();
@@ -936,5 +993,6 @@ int main(void) {
     a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest("round-robin");
     routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none();
     refuses_an_argument_short_of_its_first_shape();
+    names_the_account_that_failed_and_serves_on_the_one_it_is_told();
     return check_summary("provider_test");
 }

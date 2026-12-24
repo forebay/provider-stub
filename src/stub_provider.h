@@ -19,6 +19,7 @@ typedef struct stub_hooks {
     /** A fraction in [0, 1). */
     double (*random)(void);
     void (*log)(void *data, stub_log_level level, const char *line);
+    /** NULL once the provider was closed: the host frees its log with the plugin's scope, and the provider stays. */
     void *log_data;
 } stub_hooks;
 

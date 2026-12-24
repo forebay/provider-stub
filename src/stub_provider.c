@@ -3,6 +3,7 @@
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
 #include "stub_catalog.h"
+#include "stub_offered.h"
 #include "stub_replies.h"
 #include "stub_serve.h"
 
@@ -10,6 +11,8 @@
 #define HANDLE_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, stream)
 #define NEXT_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_next_answer, failure)
 #define MODELS_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_models_answer, storage)
+#define ACCOUNTS_ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_accounts_argument, model)
+#define ACCOUNTS_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_accounts_answer, storage)
 #define CANCEL_ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(forebay_provider_cancel_argument, token)
 
 spisor_status stub_provider_offer(const stub_provider *provider, forebay_provider_models_answer *answer,
@@ -128,6 +131,29 @@ static spisor_status cancel(void *context, const forebay_provider_cancel_argumen
     return SPISOR_OK;
 }
 
+/** Every account serves every model, so the one asked for changes nothing. */
+static spisor_status accounts(void *context, const forebay_provider_accounts_argument *argument,
+                              forebay_provider_accounts_answer *answer, spisor_refusal *refusal) {
+    const stub_provider *provider = context;
+    if (argument == NULL || !spisor_has_shape(argument->size, ACCOUNTS_ARGUMENT_SHAPE) || argument->model == NULL ||
+        !SPISOR_IS_EMPTY_ANSWER(answer, ACCOUNTS_ANSWER_SHAPE)) {
+        return spisor_refuse_shape(refusal, "provider-stub's accounts");
+    }
+    if (!stub_calls_enter(provider->calls)) {
+        return spisor_refuse(refusal, STUB_ENDED_MESSAGE, NULL);
+    }
+    spisor_status status = stub_offered_fill(&provider->hooks.accounts, provider->hooks.now(), answer, refusal);
+    stub_calls_leave(provider->calls);
+    return status;
+}
+
+static void release_accounts_answer(void *context, forebay_provider_accounts_answer *answer) {
+    (void)context;
+    if (answer != NULL && spisor_has_shape(answer->size, ACCOUNTS_ANSWER_SHAPE)) {
+        stub_offered_release(answer);
+    }
+}
+
 static void describe(stub_provider *provider) {
     forebay_provider_definition *definition = &provider->definition;
     definition->size = (uint32_t)sizeof *definition;
@@ -140,6 +166,8 @@ static void describe(stub_provider *provider) {
     definition->release_handle_answer = release_handle_answer;
     definition->release_refusal = spisor_release_refusal;
     definition->cancel = cancel;
+    definition->accounts = accounts;
+    definition->release_accounts_answer = release_accounts_answer;
 }
 
 stub_provider *stub_provider_open(const stub_hooks *hooks) {
@@ -158,6 +186,7 @@ stub_provider *stub_provider_open(const stub_hooks *hooks) {
 
 void stub_provider_close(stub_provider *provider) {
     stub_calls_close(provider->calls);
+    provider->hooks.log_data = NULL;
 }
 
 void stub_provider_free(stub_provider *provider) {
