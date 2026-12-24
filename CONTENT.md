@@ -44,9 +44,10 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 ## Structure
 
-- `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config` and the folder
-  `weivel.paths` gives the plugin, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and
-  registers the methods `provider-stub:accounts` that the `login` and `accounts` actions call. Deactivation cancels
+- `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config`, `weivel.log`
+  (the application's `logs` folder, one file a day and start) and the folder `weivel.paths` gives the plugin, provides
+  `forebay.provider` over the store `<plugin folder>/accounts.json`, and registers the methods `provider-stub:accounts`
+  that the `login` and `accounts` actions call. Deactivation cancels
   the calls still running, waits until each has returned and then frees the store's paths; no call reaches the host
   after it. The provider and the methods, a few hundred bytes, stay until the library is unloaded, since the host
   releases answers and streams through the provider's definition after the deactivation. Each activation makes its own,
