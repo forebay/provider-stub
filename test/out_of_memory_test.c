@@ -45,13 +45,13 @@ static outcome told(int out_of_memory, const char *text) {
     return told;
 }
 
-static const char *text_of_handle(const forebay_provider_handle_answer *answer) {
+static const char *text_of_handle(const forebay_connector_handle_answer *answer) {
     switch (answer->kind) {
-    case FOREBAY_PROVIDER_HANDLE_RESPONSE:
+    case FOREBAY_CONNECTOR_HANDLE_RESPONSE:
         return answer->response->content[0].text;
-    case FOREBAY_PROVIDER_HANDLE_FAILURE:
+    case FOREBAY_CONNECTOR_HANDLE_FAILURE:
         return strstr(answer->failure->body, "message");
-    case FOREBAY_PROVIDER_HANDLE_STREAM:
+    case FOREBAY_CONNECTOR_HANDLE_STREAM:
         return "a stream";
     default:
         return answer->message;
@@ -64,11 +64,11 @@ static outcome handle(uint32_t stream) {
     request.size = (uint32_t)sizeof request;
     request.model = "stub-model";
     request.stream = stream;
-    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
+    forebay_connector_handle_argument argument = SPISOR_INIT(forebay_connector_handle_argument);
     argument.request = &request;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     start_empty(&answer, sizeof answer);
-    const forebay_provider_definition *provider = host.provided;
+    const forebay_connector_definition *provider = host.provided;
     spisor_status status = provider->handle(provider->context, &argument, &answer, NULL);
     CHECK(empty_unless_answered(status, &answer, sizeof answer) == status);
     outcome came = told(status == SPISOR_OUT_OF_MEMORY, status == SPISOR_OK ? text_of_handle(&answer) : "not OK");
@@ -87,7 +87,7 @@ static outcome streamed_reply(void) {
 
 /** Cancels the calls of token 0, which `handle` above makes, over and over until it is told to stop. */
 typedef struct canceller {
-    const forebay_provider_definition *provider;
+    const forebay_connector_definition *provider;
     spisor_mutex lock;
     int stopped;
 } canceller;
@@ -101,7 +101,7 @@ static int is_stopped(canceller *self) {
 
 static void cancel_until_stopped(void *data) {
     canceller *self = data;
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     while (!is_stopped(self)) {
         self->provider->cancel(self->provider->context, &cancel, NULL);
         stub_clock_pause(1);
@@ -121,14 +121,14 @@ static outcome cancelled_reply(void) {
 }
 
 static outcome models(void) {
-    const forebay_provider_definition *provider = host.provided;
-    forebay_provider_models_answer answer;
+    const forebay_connector_definition *provider = host.provided;
+    forebay_connector_models_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = provider->models(provider->context, &answer, &refusal);
     CHECK(empty_unless_answered(status, &answer, sizeof answer) == status);
     char text[TEXT_BYTES];
-    snprintf(text, sizeof text, "%zu models %s", answer.provider.model_count,
+    snprintf(text, sizeof text, "%zu models %s", answer.model_count,
              refusal.detail == NULL ? "" : refusal.detail);
     provider->release_models_answer(provider->context, &answer);
     provider->release_refusal(provider->context, &refusal);

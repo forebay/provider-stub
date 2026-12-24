@@ -31,7 +31,7 @@ static int fill_offered(const forebay_accounts_list_answer *listing, double now,
 }
 
 static spisor_status offer(const forebay_accounts_list_answer *listing, double now,
-                           forebay_provider_accounts_answer *answer) {
+                           forebay_connector_accounts_answer *answer) {
     size_t count = 0;
     if (listing->count == 0) {
         return SPISOR_OK;
@@ -47,7 +47,7 @@ static spisor_status offer(const forebay_accounts_list_answer *listing, double n
     return SPISOR_OK;
 }
 
-spisor_status stub_offered_fill(const stub_accounts *accounts, double now, forebay_provider_accounts_answer *answer,
+spisor_status stub_offered_fill(const stub_accounts *accounts, double now, forebay_connector_accounts_answer *answer,
                                 spisor_refusal *refusal) {
     forebay_accounts_list_answer listing = SPISOR_INIT(forebay_accounts_list_answer);
     spisor_status status = stub_accounts_list(accounts, &listing, refusal);
@@ -58,7 +58,7 @@ spisor_status stub_offered_fill(const stub_accounts *accounts, double now, foreb
     return status;
 }
 
-void stub_offered_release(forebay_provider_accounts_answer *answer) {
+void stub_offered_release(forebay_connector_accounts_answer *answer) {
     free_accounts(answer->storage, answer->count);
     answer->accounts = NULL;
     answer->count = 0;

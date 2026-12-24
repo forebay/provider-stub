@@ -10,8 +10,6 @@
 #define ACCOUNT_ID_BYTES 64
 #define ERROR_COOLDOWN_BASE_MILLISECONDS 250
 #define ERROR_COOLDOWN_MAX_MILLISECONDS 2000
-/** The `cooldownReason` the accounts service stores for a rate limit without a lane, which every report here is. */
-#define RATE_LIMITED_REASON "rate limited"
 
 /** Answers `status`, why the service declined, refused or malformed, moved into `refusal` as spisor_refuse's own. */
 static spisor_status relayed(const forebay_accounts_definition *service, spisor_status status,
@@ -62,7 +60,7 @@ static int is_rate_limited(const spisor_value *account, const limited_search *se
     const char *id = id_of(account);
     const char *reason = text_of(account, "cooldownReason");
     return id != NULL && (search->id == NULL || strcmp(id, search->id) == 0) && is_cooling(account, search->now) &&
-           reason != NULL && strcmp(reason, RATE_LIMITED_REASON) == 0;
+           reason != NULL && strcmp(reason, FOREBAY_ACCOUNTS_REASON_RATE_LIMITED) == 0;
 }
 
 stub_account_state stub_account_state_of(const spisor_value *account, double now) {

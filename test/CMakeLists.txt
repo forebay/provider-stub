@@ -43,7 +43,7 @@ add_test(NAME sources_are_ascii
     COMMAND ${CMAKE_COMMAND} -DDIRECTORY=${PROJECT_SOURCE_DIR}/src
         -P ${provider_stub_spisor_test_directory}/ascii_check.cmake)
 
-# A test-only C plugin consuming forebay.provider, as a proxy does, which the proof lists beside the stub.
+# A test-only C plugin consuming forebay.connector, as a proxy does, which the proof lists beside the stub.
 add_library(provider_caller_plugin SHARED caller_plugin.c)
 target_link_libraries(provider_caller_plugin PRIVATE weivel_c_shared)
 target_include_directories(provider_caller_plugin PRIVATE ${forebay_library_SOURCE_DIR}/include
@@ -52,6 +52,7 @@ set_target_properties(provider_caller_plugin PROPERTIES PREFIX "" OUTPUT_NAME pr
     C_VISIBILITY_PRESET hidden SPISOR_TEST_ONLY TRUE)
 spisor_strict_warnings(provider_caller_plugin)
 
+spisor_add_fixture_languages(second)
 spisor_add_host_proof(NAME stub_proof_test SOURCES stub_proof_test.c)
 target_compile_definitions(stub_proof_test PRIVATE STUB_MANIFEST_PATH="${PROJECT_SOURCE_DIR}/plugin.json"
     STUB_PLUGIN_PATH="$<TARGET_FILE:provider_stub>" CALLER_PLUGIN_PATH="$<TARGET_FILE:provider_caller_plugin>"

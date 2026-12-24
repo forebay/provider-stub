@@ -1,18 +1,31 @@
 {
-  "api": 1,
   "importName": "provider-stub",
   "id": "provider-stub",
   "version": "4.0.0",
   "language": "c",
+  "contracts": {
+    "weivel.c": 1,
+    "provider-stub:accounts": 1,
+    "forebay.accounts": 1,
+    "weivel.config": 1,
+    "weivel.paths": 1,
+    "weivel.log": 1,
+    "forebay.connector": 1
+  },
   "entry": "provider-stub.plugin",
   "displayName": "Stub",
   "capabilities": {
-    "provides": ["forebay.provider"],
+    "provides": ["forebay.connector"],
     "consumes": []
   },
   "services": {
     "provides": ["provider-stub:accounts"],
-    "consumes": ["accounts", "weivel.config", "weivel.paths", "weivel.log"]
+    "consumes": [
+      {"id": "forebay.accounts", "optional": false},
+      {"id": "weivel.config", "optional": false},
+      {"id": "weivel.paths", "optional": false},
+      {"id": "weivel.log", "optional": false}
+    ]
   },
   "actions": {
     "login": {

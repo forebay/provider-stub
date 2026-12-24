@@ -1,6 +1,6 @@
 /**
  * @file
- * A test-only C plugin consuming `forebay.provider`, as a proxy does, so the proof calls the stub across the real host.
+ * A test-only C plugin consuming `forebay.connector`, as a proxy does, so the proof calls the stub across the real host.
  * Each service its manifest provides is registered as methods whose answers are one line of text: `count` the
  * implementations the host verified, `models` the first one's catalog, `handle` one request (`stream` "yes" to ask for
  * a stream) summarised, and `cancel-during-latency` a request with token 7 cancelled from another thread after 300 ms.
@@ -18,7 +18,7 @@
 #include <weivel/c/context/operations.h>
 #include <weivel/c/host/entry.h>
 
-#include "forebay/provider.h"
+#include "forebay/connector.h"
 #include "threads.h"
 
 #if defined(_WIN32)
@@ -33,7 +33,7 @@ static void pause_milliseconds(long milliseconds) {
 }
 #endif
 
-#define CAPABILITY "forebay.provider"
+#define CAPABILITY "forebay.connector"
 #define OPERATION_COUNT 4
 #define MOST_ACTIVATIONS 8
 #define LINE_BYTES 8192
@@ -81,7 +81,7 @@ static int argument_is(const weivel_standard_value *arguments, const char *key, 
 
 /** The first verified provider, into `*provider` with `list` holding it until released; 0 when there is none. */
 static int first_provider(const activation *self, weivel_c_implementations *list,
-                          const forebay_provider_definition **provider) {
+                          const forebay_connector_definition **provider) {
     weivel_c_implementations empty = WEIVEL_INIT(weivel_c_implementations);
     *list = empty;
     if (weivel_c_context_all_capabilities(self->context, CAPABILITY, list, NULL) != WEIVEL_C_STATUS_OK ||
@@ -108,18 +108,18 @@ static weivel_c_status count(void *data, const weivel_standard_value *arguments,
 static weivel_c_status models(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
     (void)arguments;
     weivel_c_implementations list;
-    const forebay_provider_definition *provider = NULL;
+    const forebay_connector_definition *provider = NULL;
     if (!first_provider(data, &list, &provider)) {
         weivel_c_implementations_release(&list);
         return fail(answer, "no provider is verified");
     }
-    forebay_provider_models_answer catalog = SPISOR_INIT(forebay_provider_models_answer);
+    forebay_connector_models_answer catalog = SPISOR_INIT(forebay_connector_models_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     char *text = malloc(LINE_BYTES);
     if (provider->models(provider->context, &catalog, &refusal) == SPISOR_OK) {
-        snprintf(text, LINE_BYTES, "%s:", catalog.provider.provider);
-        for (size_t index = 0; index < catalog.provider.model_count; index++) {
-            snprintf(text + strlen(text), LINE_BYTES - strlen(text), " %s", catalog.provider.models[index].id);
+        snprintf(text, LINE_BYTES, "%s:", catalog.provider);
+        for (size_t index = 0; index < catalog.model_count; index++) {
+            snprintf(text + strlen(text), LINE_BYTES - strlen(text), " %s", catalog.models[index].id);
         }
         provider->release_models_answer(provider->context, &catalog);
     } else {
@@ -130,16 +130,16 @@ static weivel_c_status models(void *data, const weivel_standard_value *arguments
     return answer_text(answer, text);
 }
 
-static void summarise_stream(const forebay_provider_definition *provider, forebay_provider_stream *stream,
+static void summarise_stream(const forebay_connector_definition *provider, forebay_connector_stream *stream,
                              char *text) {
     size_t events = 0;
     char said[SAID_BYTES] = "";
     const char *failure = "";
     for (;;) {
-        forebay_provider_next_answer next = SPISOR_INIT(forebay_provider_next_answer);
+        forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
         if (provider->next(provider->context, stream, &next) != SPISOR_OK ||
-            next.kind != FOREBAY_PROVIDER_NEXT_EVENT) {
-            failure = next.kind == FOREBAY_PROVIDER_NEXT_FAILURE ? next.failure : "";
+            next.kind != FOREBAY_CONNECTOR_NEXT_EVENT) {
+            failure = next.kind == FOREBAY_CONNECTOR_NEXT_FAILURE ? next.failure : "";
             break;
         }
         events++;
@@ -151,17 +151,17 @@ static void summarise_stream(const forebay_provider_definition *provider, foreba
     provider->release_stream(provider->context, stream);
 }
 
-static void summarise(const forebay_provider_definition *provider, spisor_status status,
-                      forebay_provider_handle_answer *served, char *text) {
+static void summarise(const forebay_connector_definition *provider, spisor_status status,
+                      forebay_connector_handle_answer *served, char *text) {
     if (status != SPISOR_OK) {
         snprintf(text, LINE_BYTES, "status %d", (int)status);
-    } else if (served->kind == FOREBAY_PROVIDER_HANDLE_RESPONSE) {
+    } else if (served->kind == FOREBAY_CONNECTOR_HANDLE_RESPONSE) {
         snprintf(text, LINE_BYTES, "response: %s", served->response->content[0].text);
-    } else if (served->kind == FOREBAY_PROVIDER_HANDLE_FAILURE) {
+    } else if (served->kind == FOREBAY_CONNECTOR_HANDLE_FAILURE) {
         const forebay_ir_failure *failure = served->failure;
         snprintf(text, LINE_BYTES, "failure %u retry %s %.0f: %s", failure->status,
                  failure->has_retry_after ? "after" : "unknown", failure->retry_after_milliseconds, failure->body);
-    } else if (served->kind == FOREBAY_PROVIDER_HANDLE_STREAM) {
+    } else if (served->kind == FOREBAY_CONNECTOR_HANDLE_STREAM) {
         summarise_stream(provider, served->stream, text);
     } else {
         snprintf(text, LINE_BYTES, "thrown: %s", served->message == NULL ? "-" : served->message);
@@ -169,16 +169,16 @@ static void summarise(const forebay_provider_definition *provider, spisor_status
 }
 
 /** One request to `provider`, its answer summarised into `text`. */
-static void request_once(const forebay_provider_definition *provider, uint64_t token, uint32_t stream, char *text) {
+static void request_once(const forebay_connector_definition *provider, uint64_t token, uint32_t stream, char *text) {
     forebay_ir_request request;
     memset(&request, 0, sizeof request);
     request.size = (uint32_t)sizeof request;
     request.model = "stub-model";
     request.stream = stream;
-    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
+    forebay_connector_handle_argument argument = SPISOR_INIT(forebay_connector_handle_argument);
     argument.request = &request;
     argument.token = token;
-    forebay_provider_handle_answer served = SPISOR_INIT(forebay_provider_handle_answer);
+    forebay_connector_handle_answer served = SPISOR_INIT(forebay_connector_handle_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = provider->handle(provider->context, &argument, &served, &refusal);
     summarise(provider, status, &served, text);
@@ -188,7 +188,7 @@ static void request_once(const forebay_provider_definition *provider, uint64_t t
 
 static weivel_c_status handle(void *data, const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
     weivel_c_implementations list;
-    const forebay_provider_definition *provider = NULL;
+    const forebay_connector_definition *provider = NULL;
     if (!first_provider(data, &list, &provider)) {
         weivel_c_implementations_release(&list);
         return fail(answer, "no provider is verified");
@@ -200,7 +200,7 @@ static weivel_c_status handle(void *data, const weivel_standard_value *arguments
 }
 
 typedef struct cancelled_request {
-    const forebay_provider_definition *provider;
+    const forebay_connector_definition *provider;
     char text[LINE_BYTES];
 } cancelled_request;
 
@@ -221,7 +221,7 @@ static weivel_c_status cancel_during_latency(void *data, const weivel_standard_v
         return fail(answer, "no provider is verified");
     }
     pause_milliseconds(CANCEL_AFTER_MILLISECONDS);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     cancel.token = CANCELLED_TOKEN;
     call->provider->cancel(call->provider->context, &cancel, NULL);
     join_test_thread(&thread);

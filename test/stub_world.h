@@ -41,7 +41,7 @@ typedef struct stub_world {
     cJSON *settings;
     char log[WORLD_LOG_BYTES];
     stub_provider *provider;
-    const forebay_provider_definition *definition;
+    const forebay_connector_definition *definition;
 } stub_world;
 
 static inline void world_log(void *data, stub_log_level level, const char *line) {

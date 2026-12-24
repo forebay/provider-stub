@@ -26,28 +26,24 @@
 typedef struct serving {
     const stub_provider *provider;
     stub_call *call;
-    const forebay_provider_handle_argument *argument;
-    forebay_provider_handle_answer *answer;
+    const forebay_connector_handle_argument *argument;
+    forebay_connector_handle_answer *answer;
     stub_settings settings;
     /** When it claimed, which every wait it answers counts from. */
     double now;
     forebay_accounts_acquire_answer claim;
 } serving;
 
-/** A thrown call, its message written only into an answer whose size reaches it, since it lies past the first shape. */
-static spisor_status answer_thrown(forebay_provider_handle_answer *answer, const char *prefix, const char *detail) {
-    answer->kind = FOREBAY_PROVIDER_HANDLE_THROWN;
-    if (!spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
-        return SPISOR_OK;
-    }
+static spisor_status answer_thrown(forebay_connector_handle_answer *answer, const char *prefix, const char *detail) {
+    answer->kind = FOREBAY_CONNECTOR_HANDLE_THROWN;
     answer->message = stub_text("%s%s", prefix, detail);
     return answer->message == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
-static spisor_status answer_failure(forebay_provider_handle_answer *answer, uint32_t status, uint32_t reply_kind,
+static spisor_status answer_failure(forebay_connector_handle_answer *answer, uint32_t status, uint32_t reply_kind,
                                     const char *message, stub_retry retry) {
     answer->failure = stub_failure(status, reply_kind, message, retry);
-    answer->kind = FOREBAY_PROVIDER_HANDLE_FAILURE;
+    answer->kind = FOREBAY_CONNECTOR_HANDLE_FAILURE;
     return answer->failure == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
 
@@ -177,9 +173,9 @@ static int streams(const serving *request) {
 static spisor_status canned(serving *request) {
     const forebay_ir_request *asked = request->argument->request;
     const char *model = asked->model != NULL && asked->model[0] != '\0' ? asked->model : STUB_DEFAULT_MODEL_ID;
-    forebay_provider_handle_answer *answer = request->answer;
+    forebay_connector_handle_answer *answer = request->answer;
     if (streams(request)) {
-        answer->kind = FOREBAY_PROVIDER_HANDLE_STREAM;
+        answer->kind = FOREBAY_CONNECTOR_HANDLE_STREAM;
         answer->stream = stub_canned_stream(model, request->settings.response_text);
         if (answer->stream == NULL) {
             return SPISOR_OUT_OF_MEMORY;
@@ -188,13 +184,9 @@ static spisor_status canned(serving *request) {
                                request->settings.stream_latency_milliseconds);
         return SPISOR_OK;
     }
-    answer->kind = FOREBAY_PROVIDER_HANDLE_RESPONSE;
+    answer->kind = FOREBAY_CONNECTOR_HANDLE_RESPONSE;
     answer->response = stub_canned_response(model, request->settings.response_text);
     return answer->response == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
-}
-
-static int reaches_account(const forebay_provider_handle_answer *answer) {
-    return spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, account));
 }
 
 /**
@@ -203,9 +195,6 @@ static int reaches_account(const forebay_provider_handle_answer *answer) {
  * @implNote Before it serves, since an answer that holds a stream cannot be taken back once memory runs out.
  */
 static spisor_status name_account(const serving *request) {
-    if (!reaches_account(request->answer)) {
-        return SPISOR_OK;
-    }
     request->answer->account = spisor_memory_duplicate_text(request->claim.id);
     return request->answer->account == NULL ? SPISOR_OUT_OF_MEMORY : SPISOR_OK;
 }
@@ -230,19 +219,12 @@ static spisor_status served_on_claim(serving *request, spisor_refusal *refusal) 
     return canned(request);
 }
 
-/** The account the caller names, NULL for none and for an argument whose size ends before it. */
-static const char *asked_account(const forebay_provider_handle_argument *argument) {
-    return spisor_has_shape(argument->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_argument, account))
-               ? argument->account
-               : NULL;
-}
-
 static spisor_status served_with_settings(serving *request) {
     const stub_accounts *accounts = &request->provider->hooks.accounts;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     request->now = request->provider->hooks.now();
     spisor_status status =
-        stub_accounts_acquire(accounts, asked_account(request->argument), request->settings.strategy, request->now,
+        stub_accounts_acquire(accounts, request->argument->account, request->settings.strategy, request->now,
                               &request->claim, &refusal);
     if (status == SPISOR_OK) {
         status = served_on_claim(request, &refusal);
@@ -256,7 +238,7 @@ static spisor_status served_with_settings(serving *request) {
     return status;
 }
 
-static spisor_status empty_unless_ok(spisor_status status, forebay_provider_handle_answer *answer) {
+static spisor_status empty_unless_ok(spisor_status status, forebay_connector_handle_answer *answer) {
     if (status != SPISOR_OK) {
         stub_serve_release(answer);
     }
@@ -264,7 +246,7 @@ static spisor_status empty_unless_ok(spisor_status status, forebay_provider_hand
 }
 
 spisor_status stub_serve(const stub_provider *provider, stub_call *call,
-                         const forebay_provider_handle_argument *argument, forebay_provider_handle_answer *answer) {
+                         const forebay_connector_handle_argument *argument, forebay_connector_handle_answer *answer) {
     serving request;
     memset(&request, 0, sizeof request);
     request.provider = provider;
@@ -284,23 +266,19 @@ spisor_status stub_serve(const stub_provider *provider, stub_call *call,
     return empty_unless_ok(status, answer);
 }
 
-spisor_status stub_serve_ended(forebay_provider_handle_answer *answer) {
+spisor_status stub_serve_ended(forebay_connector_handle_answer *answer) {
     return empty_unless_ok(answer_thrown(answer, "", STUB_ENDED_MESSAGE), answer);
 }
 
-void stub_serve_release(forebay_provider_handle_answer *answer) {
+void stub_serve_release(forebay_connector_handle_answer *answer) {
     stub_response_release(answer->response);
     stub_failure_release(answer->failure);
     answer->kind = 0;
     answer->response = NULL;
     answer->failure = NULL;
     answer->stream = NULL;
-    if (spisor_has_shape(answer->size, SPISOR_SHAPE_THROUGH(forebay_provider_handle_answer, message))) {
-        spisor_memory_release((char *)answer->message);
-        answer->message = NULL;
-    }
-    if (reaches_account(answer)) {
-        spisor_memory_release((char *)answer->account);
-        answer->account = NULL;
-    }
+    spisor_memory_release((char *)answer->message);
+    answer->message = NULL;
+    spisor_memory_release((char *)answer->account);
+    answer->account = NULL;
 }

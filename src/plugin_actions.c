@@ -144,17 +144,17 @@ static int add_model(cJSON *models, const forebay_catalog_model *offered) {
            cJSON_AddStringToObject(model, "name", offered->name) != NULL;
 }
 
-/** Adds the provider's name and the models it offers, as `forebay.provider` answers them. */
+/** Adds the provider's name and the models it offers, as `forebay.connector` answers them. */
 static spisor_status add_offered(const plugin_actions *actions, cJSON *answer, spisor_refusal *refusal) {
-    forebay_provider_models_answer offered = SPISOR_INIT(forebay_provider_models_answer);
+    forebay_connector_models_answer offered = SPISOR_INIT(forebay_connector_models_answer);
     cJSON *models = cJSON_AddArrayToObject(answer, "models");
     spisor_status status =
         models == NULL ? SPISOR_OUT_OF_MEMORY : stub_provider_offer(actions->provider, &offered, refusal);
-    if (status == SPISOR_OK && cJSON_AddStringToObject(answer, "provider", offered.provider.provider) == NULL) {
+    if (status == SPISOR_OK && cJSON_AddStringToObject(answer, "provider", offered.provider) == NULL) {
         status = SPISOR_OUT_OF_MEMORY;
     }
-    for (size_t index = 0; status == SPISOR_OK && index < offered.provider.model_count; index++) {
-        status = add_model(models, &offered.provider.models[index]) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    for (size_t index = 0; status == SPISOR_OK && index < offered.model_count; index++) {
+        status = add_model(models, &offered.models[index]) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     }
     stub_catalog_release(&offered);
     return status;

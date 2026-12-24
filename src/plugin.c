@@ -1,7 +1,7 @@
 /**
  * @file
  * The plugin's entry on weivel/c's layer. Activation finds forebay-library's `accounts`, the host's config and the
- * plugin's folder, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and registers the
+ * plugin's folder, provides `forebay.connector` over the store `<plugin folder>/accounts.json`, and registers the
  * methods `provider-stub:accounts`; deactivation ends the calls still running, waits for them and frees what they read.
  */
 
@@ -28,15 +28,13 @@
 #define ON_WINDOWS 0
 #endif
 
-#define PROVIDER_CAPABILITY "forebay.provider"
-#define ACCOUNTS_SERVICE "accounts"
+#define PROVIDER_CAPABILITY "forebay.connector"
+#define ACCOUNTS_SERVICE "forebay.accounts"
 #define ACTIONS_SERVICE "provider-stub:accounts"
 #define STORE_FILE "accounts.json"
 #define OUT_OF_MEMORY "out of memory"
 #define NO_FOLDER "the host names no folder for the plugin"
-#define NO_ACCOUNTS "the host offers the plugin no accounts service: forebay-library must be installed"
 #define NO_CONFIG "the host offers the plugin no config that can read a setting whole"
-#define NO_LOG "the host offers the plugin no log"
 
 /**
  * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the provider and the
@@ -108,7 +106,7 @@ static int find_store(activation *self, const char **why) {
 static int open_provider(activation *self, const char **why) {
     stub_hooks hooks;
     memset(&hooks, 0, sizeof hooks);
-    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, NO_ACCOUNTS, why);
+    hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, OUT_OF_MEMORY, why);
     if (hooks.accounts.service == NULL) {
         return 0;
     }
@@ -120,7 +118,7 @@ static int open_provider(activation *self, const char **why) {
         *why = NO_CONFIG;
         return 0;
     }
-    hooks.log_data = service(self->context, WEIVEL_STANDARD_SERVICE_LOG, NO_LOG, why);
+    hooks.log_data = service(self->context, WEIVEL_STANDARD_SERVICE_LOG, OUT_OF_MEMORY, why);
     if (hooks.log_data == NULL) {
         return 0;
     }
@@ -149,7 +147,7 @@ static int accepted(weivel_c_status status, const char *declined, const char **w
 static int offer(activation *self, const char **why) {
     weivel_c_status provided = weivel_c_context_provide_capability(self->context, PROVIDER_CAPABILITY,
                                                                    &self->provider->definition, NULL, NULL);
-    if (!accepted(provided, "forebay.provider could not be provided", why)) {
+    if (!accepted(provided, "forebay.connector could not be provided", why)) {
         return 0;
     }
     plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider,

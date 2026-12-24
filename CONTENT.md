@@ -37,7 +37,7 @@ The rest is for people who work on this repository or build on it.
 ## What this is
 
 A fake AI provider, the reference example of a provider plugin. It is a weivel plugin written in C, built as a shared
-library on weivel/c's layer, that provides forebay-library's `forebay.provider` contract (`include/forebay/provider.h`)
+library on weivel/c's layer, that provides forebay-library's `forebay.connector` contract (`include/forebay/connector.h`)
 and answers every request with a canned reply, so the account, routing and fallback pipeline can be proven end to end
 without reaching any real upstream. It names no vendor: its failures are forebay's own reply kinds
 (`include/forebay/reply.h`), and a proxy writes them in its client's format.
@@ -46,7 +46,7 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 - `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config`, `weivel.log`
   (the application's `logs` folder, one file a day and start) and the folder `weivel.paths` gives the plugin, provides
-  `forebay.provider` over the store `<plugin folder>/accounts.json`, and registers the methods `provider-stub:accounts`
+  `forebay.connector` over the store `<plugin folder>/accounts.json`, and registers the methods `provider-stub:accounts`
   that the `login` and `accounts` actions call. Deactivation cancels
   the calls still running, waits until each has returned and then frees the store's paths; no call reaches the host
   after it. The provider and the methods, a few hundred bytes, stay until the library is unloaded, since the host
@@ -142,12 +142,12 @@ platform, the name `plugin.json`'s `entry` gives, and exports `weivel_c_plugin_e
 - `plugin_test` activates and deactivates the plugin's own entry on a host of the test's: under calls still running,
   under answers and a stream still held, with calls that come after it, and again in the same process.
 - `stub_proof_test` runs through the real host on `spisor/library`'s host proof kit: a loader requiring the built stub
-  and a test-only C plugin consuming `forebay.provider` (`test/caller_plugin.c`), both in the c-host layer beside the
+  and a test-only C plugin consuming `forebay.connector` (`test/caller_plugin.c`), both in the c-host layer beside the
   built forebay-library, whose contract the host checks the stub's provide against. Each action is one run of
   `spisor-host action`: the stub's `login` and `accounts`, and the caller's `models`, a plain and a streamed `handle`,
   a cancel from another thread during the latency wait and while a stream's `next` waits, and the first of two accounts
   limited: its request answers the 429 and the next is served by the second. A second caller in another language is
-  refused, since an action starts one layer alone and only the c layer provides `forebay.provider`; a launch starts both
+  refused, since an action starts one layer alone and only the c layer provides `forebay.connector`; a launch starts both
   and carries the calls between them.
 
 ## Start from this template

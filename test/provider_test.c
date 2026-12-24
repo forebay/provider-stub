@@ -1,6 +1,6 @@
 /**
  * @file
- * The stub's `forebay.provider` called as a proxy calls it, over forebay-library's real `accounts` in a scratch store:
+ * The stub's `forebay.connector` called as a proxy calls it, over forebay-library's real `accounts` in a scratch store:
  * the catalog, every way a request is answered, the settings, and cancellation from another thread.
  */
 
@@ -28,10 +28,10 @@ static forebay_ir_request request_of(uint32_t stream) {
 }
 
 static spisor_status handled(stub_world *world, uint64_t token, uint32_t stream,
-                             forebay_provider_handle_answer *answer) {
+                             forebay_connector_handle_answer *answer) {
     forebay_ir_request request = request_of(stream);
-    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
-    forebay_provider_handle_answer empty = SPISOR_INIT(forebay_provider_handle_answer);
+    forebay_connector_handle_argument argument = SPISOR_INIT(forebay_connector_handle_argument);
+    forebay_connector_handle_answer empty = SPISOR_INIT(forebay_connector_handle_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     argument.request = &request;
     argument.token = token;
@@ -41,11 +41,11 @@ static spisor_status handled(stub_world *world, uint64_t token, uint32_t stream,
     return status;
 }
 
-static void released(stub_world *world, forebay_provider_handle_answer *answer) {
+static void released(stub_world *world, forebay_connector_handle_answer *answer) {
     world->definition->release_handle_answer(world->definition->context, answer);
 }
 
-static cJSON *body_of(const forebay_provider_handle_answer *answer) {
+static cJSON *body_of(const forebay_connector_handle_answer *answer) {
     return answer->failure == NULL ? NULL : cJSON_Parse(answer->failure->body);
 }
 
@@ -63,12 +63,12 @@ static const char *header_of(const forebay_ir_failure *failure, const char *name
 }
 
 /** Expects a failure of `status` whose body names `reply_kind` and a message holding `part`. */
-static void expect_failure(const forebay_provider_handle_answer *answer, uint32_t status, const char *reply_kind,
+static void expect_failure(const forebay_connector_handle_answer *answer, uint32_t status, const char *reply_kind,
                            const char *part, const char *label) {
     cJSON *body = body_of(answer);
     const char *kind = text_member(body, "reply_kind");
     const char *message = text_member(body, "message");
-    if (answer->kind != FOREBAY_PROVIDER_HANDLE_FAILURE || answer->failure->status != status || kind == NULL ||
+    if (answer->kind != FOREBAY_CONNECTOR_HANDLE_FAILURE || answer->failure->status != status || kind == NULL ||
         strcmp(kind, reply_kind) != 0 || message == NULL || strstr(message, part) == NULL) {
         check_fail(label, "expected %u %s holding \"%s\", got kind %u: %s", status, reply_kind, part, answer->kind,
                    answer->failure == NULL ? "(no failure)" : answer->failure->body);
@@ -76,17 +76,17 @@ static void expect_failure(const forebay_provider_handle_answer *answer, uint32_
     cJSON_Delete(body);
 }
 
-static void expect_thrown(const forebay_provider_handle_answer *answer, const char *part, const char *label) {
-    if (answer->kind != FOREBAY_PROVIDER_HANDLE_THROWN || answer->message == NULL ||
+static void expect_thrown(const forebay_connector_handle_answer *answer, const char *part, const char *label) {
+    if (answer->kind != FOREBAY_CONNECTOR_HANDLE_THROWN || answer->message == NULL ||
         strstr(answer->message, part) == NULL) {
         check_fail(label, "expected THROWN holding \"%s\", got kind %u: %s", part, answer->kind,
                    answer->message == NULL ? "(no message)" : answer->message);
     }
 }
 
-static void expect_response(const forebay_provider_handle_answer *answer, const char *text, const char *label) {
+static void expect_response(const forebay_connector_handle_answer *answer, const char *text, const char *label) {
     const forebay_ir_response *response = answer->response;
-    if (answer->kind != FOREBAY_PROVIDER_HANDLE_RESPONSE || response == NULL || response->content_count != 1 ||
+    if (answer->kind != FOREBAY_CONNECTOR_HANDLE_RESPONSE || response == NULL || response->content_count != 1 ||
         response->content[0].kind != FOREBAY_IR_BLOCK_TEXT || strcmp(response->content[0].text, text) != 0 ||
         strcmp(response->model, "stub-model") != 0 || strcmp(response->stop_reason, "end_turn") != 0) {
         check_fail(label, "expected the response \"%s\", got kind %u: %s", text, answer->kind,
@@ -97,25 +97,25 @@ static void expect_response(const forebay_provider_handle_answer *answer, const 
 }
 
 /** The ids the catalog offers, joined with spaces into `ids`. */
-static void catalog_ids(stub_world *world, char *ids, size_t capacity, forebay_provider_models_answer *answer) {
-    forebay_provider_models_answer empty = SPISOR_INIT(forebay_provider_models_answer);
+static void catalog_ids(stub_world *world, char *ids, size_t capacity, forebay_connector_models_answer *answer) {
+    forebay_connector_models_answer empty = SPISOR_INIT(forebay_connector_models_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     *answer = empty;
     CHECK(world->definition->models(world->definition->context, answer, &refusal) == SPISOR_OK);
     ids[0] = '\0';
-    for (size_t index = 0; index < answer->provider.model_count; index++) {
+    for (size_t index = 0; index < answer->model_count; index++) {
         size_t used = strlen(ids);
-        snprintf(ids + used, capacity - used, "%s%s", index == 0 ? "" : " ", answer->provider.models[index].id);
+        snprintf(ids + used, capacity - used, "%s%s", index == 0 ? "" : " ", answer->models[index].id);
     }
     world->definition->release_refusal(world->definition->context, &refusal);
 }
 
 static void expect_catalog(stub_world *world, const char *expected, const char *label) {
-    forebay_provider_models_answer answer;
+    forebay_connector_models_answer answer;
     char ids[512];
     catalog_ids(world, ids, sizeof ids, &answer);
-    if (strcmp(ids, expected) != 0 || strcmp(answer.provider.provider, "provider-stub") != 0 ||
-        strcmp(answer.provider.default_model, "stub-model") != 0 || answer.provider.has_ranking != 0) {
+    if (strcmp(ids, expected) != 0 || strcmp(answer.provider, "provider-stub") != 0 ||
+        strcmp(answer.default_model, "stub-model") != 0 || answer.has_ranking != 0) {
         check_fail(label, "expected the models \"%s\", got \"%s\"", expected, ids);
     }
     world->definition->release_models_answer(world->definition->context, &answer);
@@ -174,7 +174,7 @@ static void offers_no_models_while_its_only_account_is_disabled(void) {
 static void refuses_the_models_when_a_setting_cannot_be_read(void) {
     stub_world world;
     world_open(&world, "{\"model_count\": \"many\"}");
-    forebay_provider_models_answer answer = SPISOR_INIT(forebay_provider_models_answer);
+    forebay_connector_models_answer answer = SPISOR_INIT(forebay_connector_models_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     CHECK(world.definition->models(world.definition->context, &answer, &refusal) == SPISOR_REFUSED);
     CHECK(refusal.detail != NULL && strstr(refusal.detail, "model_count") != NULL);
@@ -184,7 +184,7 @@ static void refuses_the_models_when_a_setting_cannot_be_read(void) {
 
 static void answers_503_naming_the_login_action_when_no_account_can_serve(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     world_open(&world, "{}");
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
     expect_failure(&answer, 503, "FOREBAY_REPLY_PROVIDER_FAILURE", "login action", "no account");
@@ -195,8 +195,8 @@ static void answers_503_naming_the_login_action_when_no_account_can_serve(void) 
 
 static void answers_503_saying_when_to_retry_while_every_account_is_cooling(const char *strategy) {
     stub_world world;
-    forebay_provider_handle_answer failed;
-    forebay_provider_handle_answer cooling;
+    forebay_connector_handle_answer failed;
+    forebay_connector_handle_answer cooling;
     char settings[128];
     char id[ID_BYTES];
     snprintf(settings, sizeof settings, "{\"fail_rate\": 1, \"account_selection_strategy\": \"%s\"}", strategy);
@@ -214,7 +214,7 @@ static void answers_503_saying_when_to_retry_while_every_account_is_cooling(cons
 
 static void answers_529_overloaded_at_once_before_the_latency_wait(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{\"fail_rate\": 1, \"latency_ms\": 30000}");
     world_login(&world, id, sizeof id);
@@ -228,7 +228,7 @@ static void answers_529_overloaded_at_once_before_the_latency_wait(void) {
 
 static void answers_thrown_naming_a_setting_it_cannot_read(const char *settings, const char *part) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, settings);
     world_login(&world, id, sizeof id);
@@ -240,7 +240,7 @@ static void answers_thrown_naming_a_setting_it_cannot_read(const char *settings,
 
 static void answers_thrown_when_the_accounts_service_refuses_the_claim(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -253,7 +253,7 @@ static void answers_thrown_when_the_accounts_service_refuses_the_claim(void) {
 
 static void answers_a_plain_reply_with_the_canned_text(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -265,7 +265,7 @@ static void answers_a_plain_reply_with_the_canned_text(void) {
 
 static void answers_a_response_text_with(const char *escaped, const char *expected) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char settings[256];
     char id[ID_BYTES];
     snprintf(settings, sizeof settings, "{\"response_text\": \"%s\"}", escaped);
@@ -278,15 +278,15 @@ static void answers_a_response_text_with(const char *escaped, const char *expect
 }
 
 /** Reads the stream to its end: how many events, their kinds in `kinds`, and the text the deltas carried. */
-static size_t read_stream(stub_world *world, forebay_provider_stream *stream, uint32_t *kinds, char *text,
+static size_t read_stream(stub_world *world, forebay_connector_stream *stream, uint32_t *kinds, char *text,
                           size_t capacity) {
     size_t count = 0;
     text[0] = '\0';
     for (;;) {
-        forebay_provider_next_answer next = SPISOR_INIT(forebay_provider_next_answer);
+        forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
         CHECK(world->definition->next(world->definition->context, stream, &next) == SPISOR_OK);
-        if (next.kind != FOREBAY_PROVIDER_NEXT_EVENT || count == 16) {
-            CHECK(next.kind == FOREBAY_PROVIDER_NEXT_END);
+        if (next.kind != FOREBAY_CONNECTOR_NEXT_EVENT || count == 16) {
+            CHECK(next.kind == FOREBAY_CONNECTOR_NEXT_END);
             return count;
         }
         kinds[count++] = next.event->kind;
@@ -301,15 +301,15 @@ static void answers_a_streamed_reply_as_the_six_events_of_a_text_message(void) {
                                         FOREBAY_IR_EVENT_TEXT_DELTA, FOREBAY_IR_EVENT_CONTENT_BLOCK_STOP,
                                         FOREBAY_IR_EVENT_MESSAGE_DELTA, FOREBAY_IR_EVENT_MESSAGE_STOP};
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     uint32_t kinds[16];
     char text[256];
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
     CHECK(handled(&world, 1, 1, &answer) == SPISOR_OK);
-    CHECK(answer.kind == FOREBAY_PROVIDER_HANDLE_STREAM && answer.stream != NULL);
-    forebay_provider_stream *stream = answer.stream;
+    CHECK(answer.kind == FOREBAY_CONNECTOR_HANDLE_STREAM && answer.stream != NULL);
+    forebay_connector_stream *stream = answer.stream;
     released(&world, &answer);
     CHECK(read_stream(&world, stream, kinds, text, sizeof text) == 6);
     CHECK(memcmp(kinds, EXPECTED, sizeof EXPECTED) == 0);
@@ -320,13 +320,13 @@ static void answers_a_streamed_reply_as_the_six_events_of_a_text_message(void) {
 
 static void follows_the_streaming_setting_over_the_request(void) {
     stub_world world;
-    forebay_provider_handle_answer forced;
-    forebay_provider_handle_answer whole;
+    forebay_connector_handle_answer forced;
+    forebay_connector_handle_answer whole;
     char id[ID_BYTES];
     world_open(&world, "{\"streaming\": true}");
     world_login(&world, id, sizeof id);
     CHECK(handled(&world, 1, 0, &forced) == SPISOR_OK);
-    CHECK(forced.kind == FOREBAY_PROVIDER_HANDLE_STREAM);
+    CHECK(forced.kind == FOREBAY_CONNECTOR_HANDLE_STREAM);
     world.definition->release_stream(world.definition->context, forced.stream);
     released(&world, &forced);
     world_set(&world, "{\"streaming\": false}");
@@ -346,7 +346,7 @@ static spisor_status malformed_report(void *context, const forebay_accounts_repo
 
 static void logs_why_a_report_was_declined_and_answers_still(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -366,7 +366,7 @@ static void logs_why_a_report_was_declined_and_answers_still(void) {
 typedef struct handling {
     stub_world *world;
     uint64_t token;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     spisor_status status;
 } handling;
 
@@ -385,7 +385,7 @@ static void ends_a_call_early_when_it_is_cancelled_during_the_latency_wait(void)
     double began = stub_clock_steady();
     CHECK(start_test_thread(&thread, handle_on_thread, &call));
     stub_clock_pause(200);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     cancel.token = 7;
     CHECK(world.definition->cancel(world.definition->context, &cancel, NULL) == SPISOR_OK);
     join_test_thread(&thread);
@@ -398,11 +398,11 @@ static void ends_a_call_early_when_it_is_cancelled_during_the_latency_wait(void)
 
 static void answers_a_cancel_of_a_token_it_does_not_know_and_changes_nothing(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     cancel.token = 99;
     CHECK(world.definition->cancel(world.definition->context, &cancel, NULL) == SPISOR_OK);
     CHECK(handled(&world, 99, 0, &answer) == SPISOR_OK);
@@ -423,7 +423,7 @@ static void cancels_only_the_call_its_token_names_when_two_run_together(void) {
     CHECK(start_test_thread(&first, handle_on_thread, &cancelled));
     CHECK(start_test_thread(&second, handle_on_thread, &kept));
     stub_clock_pause(200);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     cancel.token = 1;
     CHECK(world.definition->cancel(world.definition->context, &cancel, NULL) == SPISOR_OK);
     join_test_thread(&first);
@@ -436,17 +436,17 @@ static void cancels_only_the_call_its_token_names_when_two_run_together(void) {
 }
 
 static void cancel_token(const stub_world *world, uint64_t token) {
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     cancel.token = token;
     CHECK(world->definition->cancel(world->definition->context, &cancel, NULL) == SPISOR_OK);
 }
 
 /** The stream a request under `token` is answered with, the rest of the answer released. */
-static forebay_provider_stream *stream_under(stub_world *world, uint64_t token) {
-    forebay_provider_handle_answer answer;
+static forebay_connector_stream *stream_under(stub_world *world, uint64_t token) {
+    forebay_connector_handle_answer answer;
     CHECK(handled(world, token, 1, &answer) == SPISOR_OK);
-    CHECK(answer.kind == FOREBAY_PROVIDER_HANDLE_STREAM);
-    forebay_provider_stream *stream = answer.stream;
+    CHECK(answer.kind == FOREBAY_CONNECTOR_HANDLE_STREAM);
+    forebay_connector_stream *stream = answer.stream;
     released(world, &answer);
     return stream;
 }
@@ -454,19 +454,19 @@ static forebay_provider_stream *stream_under(stub_world *world, uint64_t token) 
 /** A next run on a thread of its own, for a test that cancels its call from another. */
 typedef struct reading {
     const stub_world *world;
-    forebay_provider_stream *stream;
-    forebay_provider_next_answer next;
+    forebay_connector_stream *stream;
+    forebay_connector_next_answer next;
 } reading;
 
 static void next_on_thread(void *data) {
     reading *call = data;
-    forebay_provider_next_answer empty = SPISOR_INIT(forebay_provider_next_answer);
+    forebay_connector_next_answer empty = SPISOR_INIT(forebay_connector_next_answer);
     call->next = empty;
     CHECK(call->world->definition->next(call->world->definition->context, call->stream, &call->next) == SPISOR_OK);
 }
 
 static void expect_stream_cancelled(reading *call) {
-    if (call->next.kind != FOREBAY_PROVIDER_NEXT_FAILURE || call->next.failure == NULL ||
+    if (call->next.kind != FOREBAY_CONNECTOR_NEXT_FAILURE || call->next.failure == NULL ||
         strcmp(call->next.failure, STUB_STREAM_CANCELLED_MESSAGE) != 0) {
         check_fail("a cancelled stream", "answered kind %u: %s", call->next.kind,
                    call->next.failure == NULL ? "(no failure)" : call->next.failure);
@@ -494,13 +494,13 @@ static void ends_a_stream_whose_next_waits_when_its_token_is_cancelled(void) {
 
 static void ends_a_stream_cancelled_between_two_events_and_forgets_its_token_at_the_release(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
     reading call = {&world, stream_under(&world, 5), {0}};
     next_on_thread(&call);
-    CHECK(call.next.kind == FOREBAY_PROVIDER_NEXT_EVENT);
+    CHECK(call.next.kind == FOREBAY_CONNECTOR_NEXT_EVENT);
     cancel_token(&world, 5);
     for (int reads = 0; reads < 2; reads++) {
         next_on_thread(&call);
@@ -521,7 +521,7 @@ static void waits_before_each_event_of_a_stream(void) {
     char id[ID_BYTES];
     world_open(&world, "{\"stream_latency_ms\": 20}");
     world_login(&world, id, sizeof id);
-    forebay_provider_stream *stream = stream_under(&world, 5);
+    forebay_connector_stream *stream = stream_under(&world, 5);
     double began = stub_clock_steady();
     CHECK(read_stream(&world, stream, kinds, text, sizeof text) == 6);
     CHECK(stub_clock_steady() - began >= 6 * 20);
@@ -541,7 +541,7 @@ static void limit_until_later(stub_world *world, const char *account) {
     world_set(world, settings);
 }
 
-static void expect_rate_limited(const forebay_provider_handle_answer *answer, double retry, const char *label) {
+static void expect_rate_limited(const forebay_connector_handle_answer *answer, double retry, const char *label) {
     char expected[32];
     expect_failure(answer, 429, "FOREBAY_REPLY_RATE_LIMITED", "rate limited", label);
     const forebay_ir_failure *failure = answer->failure;
@@ -597,7 +597,7 @@ static double ticking_now(void) {
 
 static void records_a_success_when_the_call_finished_and_not_when_it_claimed(void) {
     stub_world world;
-    forebay_provider_handle_answer served;
+    forebay_connector_handle_answer served;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -612,8 +612,8 @@ static void records_a_success_when_the_call_finished_and_not_when_it_claimed(voi
 
 static void a_limited_account_answers_429_with_its_reset_and_the_next_request_falls_to_the_next(void) {
     stub_world world;
-    forebay_provider_handle_answer limited;
-    forebay_provider_handle_answer served;
+    forebay_connector_handle_answer limited;
+    forebay_connector_handle_answer served;
     char first[ID_BYTES];
     char second[ID_BYTES];
     world_open(&world, "{}");
@@ -635,7 +635,7 @@ static void a_limited_account_answers_429_with_its_reset_and_the_next_request_fa
 
 static void each_account_in_turn_answers_429_and_then_the_soonest_reset(void) {
     stub_world world;
-    forebay_provider_handle_answer answers[3];
+    forebay_connector_handle_answer answers[3];
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -655,8 +655,8 @@ static void each_account_in_turn_answers_429_and_then_the_soonest_reset(void) {
 
 static void serves_again_once_the_reset_has_passed(void) {
     stub_world world;
-    forebay_provider_handle_answer limited;
-    forebay_provider_handle_answer served;
+    forebay_connector_handle_answer limited;
+    forebay_connector_handle_answer served;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -673,7 +673,7 @@ static void serves_again_once_the_reset_has_passed(void) {
 
 static void a_limit_on_another_account_leaves_this_one_serving(void) {
     stub_world world;
-    forebay_provider_handle_answer served;
+    forebay_connector_handle_answer served;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -686,7 +686,7 @@ static void a_limit_on_another_account_leaves_this_one_serving(void) {
 
 static void a_limit_that_names_nobody_logged_in_leaves_the_503_with_its_login_text(const char *account) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     world_open(&world, "{}");
     limit_until_later(&world, account);
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
@@ -699,8 +699,8 @@ static void a_limit_that_names_nobody_logged_in_leaves_the_503_with_its_login_te
 /** The only account cools on an error, before the limit could answer for it. */
 static void a_limit_leaves_the_503_to_an_account_cooling_on_an_error(const char *account) {
     stub_world world;
-    forebay_provider_handle_answer failed;
-    forebay_provider_handle_answer cooling;
+    forebay_connector_handle_answer failed;
+    forebay_connector_handle_answer cooling;
     char id[ID_BYTES];
     world_open(&world, "{\"fail_rate\": 1}");
     world_login(&world, id, sizeof id);
@@ -716,8 +716,8 @@ static void a_limit_leaves_the_503_to_an_account_cooling_on_an_error(const char 
 
 static void a_limit_holds_no_account_that_is_disabled(void) {
     stub_world world;
-    forebay_provider_handle_answer limited;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer limited;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -734,7 +734,7 @@ static void a_limit_holds_no_account_that_is_disabled(void) {
 /** One account limited for a minute, the other cooling on an error for less, so the wait is the other's. */
 static void a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soonest(const char *strategy) {
     stub_world world;
-    forebay_provider_handle_answer answers[3];
+    forebay_connector_handle_answer answers[3];
     char settings[128];
     char id[ID_BYTES];
     snprintf(settings, sizeof settings, "{\"account_selection_strategy\": \"%s\"}", strategy);
@@ -758,8 +758,8 @@ static void a_pool_limited_in_part_answers_the_limit_with_the_wait_of_the_soones
 /** `accounts` never shortens a cooldown, so taking the limit back frees nobody it answered for already. */
 static void clearing_the_limit_leaves_an_account_it_answered_for_cooling(void) {
     stub_world world;
-    forebay_provider_handle_answer limited;
-    forebay_provider_handle_answer cooling;
+    forebay_connector_handle_answer limited;
+    forebay_connector_handle_answer cooling;
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
@@ -793,7 +793,7 @@ static void store_account(const stub_world *world, const char *id) {
 
 static void names_a_limited_account_whole_however_long_its_id(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[LONG_ID_BYTES];
     char expected[LONG_ID_BYTES + 128];
     fill_long_id(id);
@@ -809,7 +809,7 @@ static void names_a_limited_account_whole_however_long_its_id(void) {
 
 static void logs_a_failed_report_whole_however_long_the_id(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[LONG_ID_BYTES];
     fill_long_id(id);
     world_open(&world, "{}");
@@ -825,7 +825,7 @@ static void logs_a_failed_report_whole_however_long_the_id(void) {
 
 static void writes_the_retry_after_of_a_reset_however_far(void) {
     stub_world world;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     char id[ID_BYTES];
     char expected[400];
     world_open(&world, "{\"rate_limit_account\": \"*\", \"rate_limit_until\": 1e300}");
@@ -858,8 +858,8 @@ static forebay_outcome_answer outcome_of(const forebay_ir_failure *failure) {
 /** Routing falls back to the next chain entry on a rate limit and on no other FAILURE; a THROWN falls back too. */
 static void routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_as_none(void) {
     stub_world world;
-    forebay_provider_handle_answer limited;
-    forebay_provider_handle_answer unavailable;
+    forebay_connector_handle_answer limited;
+    forebay_connector_handle_answer unavailable;
     char id[ID_BYTES];
     world_open(&world, "{}");
     CHECK(handled(&world, 1, 0, &unavailable) == SPISOR_OK);
@@ -878,7 +878,7 @@ static void routing_reads_the_limit_as_a_rate_limit_with_its_reset_and_the_503_a
 static void refuses_an_argument_short_of_its_first_shape(void) {
     stub_world world;
     world_open(&world, "{}");
-    forebay_provider_handle_answer answer = SPISOR_INIT(forebay_provider_handle_answer);
+    forebay_connector_handle_answer answer = SPISOR_INIT(forebay_connector_handle_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     CHECK(world.definition->handle(world.definition->context, NULL, &answer, &refusal) == SPISOR_MALFORMED);
     world.definition->release_refusal(world.definition->context, &refusal);
@@ -888,8 +888,8 @@ static void refuses_an_argument_short_of_its_first_shape(void) {
 
 /** Expects the accounts as `<n>:+` for one that is free, `<n>:<milliseconds>` for a limit and `<n>:-` else. */
 static void expect_accounts(stub_world *world, const char *expected) {
-    forebay_provider_accounts_argument argument = SPISOR_INIT(forebay_provider_accounts_argument);
-    forebay_provider_accounts_answer answer = SPISOR_INIT(forebay_provider_accounts_answer);
+    forebay_connector_accounts_argument argument = SPISOR_INIT(forebay_connector_accounts_argument);
+    forebay_connector_accounts_answer answer = SPISOR_INIT(forebay_connector_accounts_answer);
     char told[256] = "";
     argument.model = "stub-model";
     CHECK(world->definition->accounts(world->definition->context, &argument, &answer, NULL) == SPISOR_OK);
@@ -910,8 +910,8 @@ static void expect_accounts(stub_world *world, const char *expected) {
 /** Serves on `account`, NULL for the pool's own pick, expecting `kind` from the account `named`. */
 static void expect_served_on(stub_world *world, const char *account, uint32_t kind, const char *named) {
     forebay_ir_request request;
-    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
-    forebay_provider_handle_answer answer = SPISOR_INIT(forebay_provider_handle_answer);
+    forebay_connector_handle_argument argument = SPISOR_INIT(forebay_connector_handle_argument);
+    forebay_connector_handle_answer answer = SPISOR_INIT(forebay_connector_handle_answer);
     memset(&request, 0, sizeof request);
     request.size = (uint32_t)sizeof request;
     argument.request = &request;
@@ -934,12 +934,12 @@ static void names_the_account_that_failed_and_serves_on_the_one_it_is_told(void)
     world_login(&world, second, sizeof second);
     expect_accounts(&world, "1:+ 2:+");
     limit_until_later(&world, first);
-    expect_served_on(&world, NULL, FOREBAY_PROVIDER_HANDLE_FAILURE, first);
+    expect_served_on(&world, NULL, FOREBAY_CONNECTOR_HANDLE_FAILURE, first);
     expect_accounts(&world, "1:60000 2:+");
-    forebay_provider_accounts_argument malformed = SPISOR_INIT(forebay_provider_accounts_argument);
-    forebay_provider_accounts_answer answer = SPISOR_INIT(forebay_provider_accounts_answer);
+    forebay_connector_accounts_argument malformed = SPISOR_INIT(forebay_connector_accounts_argument);
+    forebay_connector_accounts_answer answer = SPISOR_INIT(forebay_connector_accounts_answer);
     CHECK(world.definition->accounts(world.definition->context, &malformed, &answer, NULL) == SPISOR_MALFORMED);
-    expect_served_on(&world, second, FOREBAY_PROVIDER_HANDLE_RESPONSE, second);
+    expect_served_on(&world, second, FOREBAY_CONNECTOR_HANDLE_RESPONSE, second);
     world_close(&world);
 }
 

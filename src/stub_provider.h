@@ -1,7 +1,7 @@
 #ifndef PROVIDER_STUB_PROVIDER_H
 #define PROVIDER_STUB_PROVIDER_H
 
-#include "forebay/provider.h"
+#include "forebay/connector.h"
 #include "stub_accounts.h"
 #include "stub_calls.h"
 #include "stub_settings.h"
@@ -24,12 +24,12 @@ typedef struct stub_hooks {
 } stub_hooks;
 
 /**
- * The stub's `forebay.provider` implementation: `definition` first, so the very pointer provided is the provider's,
+ * The stub's `forebay.connector` implementation: `definition` first, so the very pointer provided is the provider's,
  * and its context the provider itself. A host releases answers and streams through the definition after the plugin's
  * deactivation, so the provider is closed first and freed only when nobody can hold its definition any more.
  */
 typedef struct stub_provider {
-    forebay_provider_definition definition;
+    forebay_connector_definition definition;
     stub_hooks hooks;
     stub_calls *calls;
 } stub_provider;
@@ -48,7 +48,7 @@ void stub_provider_close(stub_provider *provider);
  * Fills the empty `answer`, released with stub_catalog_release, with what the provider offers now, for a caller that
  * entered its `calls` already: `models` would turn that one away once the provider is being closed.
  */
-spisor_status stub_provider_offer(const stub_provider *provider, forebay_provider_models_answer *answer,
+spisor_status stub_provider_offer(const stub_provider *provider, forebay_connector_models_answer *answer,
                                   spisor_refusal *refusal);
 
 /** Frees a closed provider whose definition nobody holds. NULL does nothing. */
