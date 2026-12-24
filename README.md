@@ -48,9 +48,10 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 ## Structure
 
-- `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config` and the folder
-  `weivel.paths` gives the plugin, provides `forebay.provider` over the store `<plugin folder>/accounts.json`, and
-  registers the methods `provider-stub:accounts` that the `login` and `accounts` actions call. Deactivation cancels
+- `src/plugin.c`: the entry. Activation finds forebay-library's `accounts`, the host's `weivel.config`, `weivel.log`
+  (the application's `logs` folder, one file a day and start) and the folder `weivel.paths` gives the plugin, provides
+  `forebay.provider` over the store `<plugin folder>/accounts.json`, and registers the methods `provider-stub:accounts`
+  that the `login` and `accounts` actions call. Deactivation cancels
   the calls still running, waits until each has returned and then frees the store's paths; no call reaches the host
   after it. The provider and the methods, a few hundred bytes, stay until the library is unloaded, since the host
   releases answers and streams through the provider's definition after the deactivation. Each activation makes its own,
@@ -83,7 +84,7 @@ without reaching any real upstream. It names no vendor: its failures are forebay
 
 | case | answer |
 | --- | --- |
-| the rate limit names the claimed account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "the stub account <id> is rate limited until its reset", with the wait until `rate_limit_until`, reported to `accounts` as rate limited with that reset, so the next request claims the next account |
+| the rate limit names the claimed account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "the stub account <id> is rate limited until its reset", with the wait until `rate_limit_until`, reported to `accounts` as rate limited with that reset, so whoever is asked next is the next account |
 | nobody available, and the rate limit holds at least one enabled account | FAILURE 429, `FOREBAY_REPLY_RATE_LIMITED`, "no stub account is available: at least one is rate limited", with the wait until the soonest frees, whatever that one cools for |
 | no account can serve, also under a rate limit that names none of the store | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "no stub account can serve: add one with the login action" |
 | every account cooling, none of them on the rate limit | FAILURE 503, `FOREBAY_REPLY_PROVIDER_FAILURE`, "every stub account is cooling down", with the wait until the soonest frees |
@@ -97,10 +98,13 @@ A failure's body is JSON, `{"reply_kind": "<a forebay_reply_kind by its name in 
 `content-type: application/json`, and with `retry-after` in whole seconds, rounded up, when the wait is known; the wait
 is also in the failure's `retry_after_milliseconds`.
 
-Routing falls back to a proxy's next chain entry on a 429 and on no other FAILURE, and also on every THROWN, since such a
-call got no upstream response. So the rate limit is how a test proves a fallback from this provider to another within a
-request, and from a limited account to the next on the request after; the 503 and the 529 end the request with the
-stub's own answer, while a setting the stub cannot read, a refused claim or a deactivation makes the next entry serve. A
+An answer names the account that was claimed. A request that names one is served on that account alone, and `accounts` of the
+contract lists the enabled ones in store order: free, limited and until when, or cooling after an error. So a proxy has the next
+account answer the same request when one is limited.
+
+Routing goes to a proxy's next chain entry once no account of this provider is left at a 429, at a 503 and a 529 while another entry can
+answer, and on every THROWN, since such a call got no upstream response. So the rate limit is how a test proves a move from a limited account to the next and from this provider to another within a
+request; a 503 and a 529 with nobody behind them end the request with the stub's own answer, while a setting the stub cannot read, a refused claim or a deactivation makes the next entry serve. A
 stream whose token is cancelled before its last event ends in the failure "provider-stub's stream was cancelled before
 its end"; a deactivation leaves it whole.
 
