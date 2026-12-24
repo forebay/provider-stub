@@ -66,7 +66,7 @@ static int any_running(stub_calls *calls) {
     return running;
 }
 
-/** @implNote The wait has no bound, as the host's own for an idle provider: a call left behind reads freed memory. */
+/** @implNote The wait has no bound, as the host's own for an idle connector: a call left behind reads freed memory. */
 void stub_calls_close(stub_calls *calls) {
     refuse_and_cancel_all(calls);
     while (any_running(calls)) {

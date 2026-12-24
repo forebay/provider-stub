@@ -1,4 +1,4 @@
-#include "stub_provider.h"
+#include "stub_connector.h"
 
 #include "spisor/allocation.h"
 #include "spisor/definition.h"
@@ -15,17 +15,17 @@
 #define ACCOUNTS_ANSWER_SHAPE SPISOR_SHAPE_THROUGH(forebay_connector_accounts_answer, storage)
 #define CANCEL_ARGUMENT_SHAPE SPISOR_SHAPE_THROUGH(forebay_connector_cancel_argument, token)
 
-spisor_status stub_provider_offer(const stub_provider *provider, forebay_connector_models_answer *answer,
+spisor_status stub_connector_offer(const stub_connector *connector, forebay_connector_models_answer *answer,
                                   spisor_refusal *refusal) {
     stub_settings settings;
     char *unread = NULL;
-    if (!stub_settings_read(&provider->hooks.settings, &settings, &unread)) {
+    if (!stub_settings_read(&connector->hooks.settings, &settings, &unread)) {
         spisor_status status = unread == NULL ? SPISOR_OUT_OF_MEMORY : spisor_refuse(refusal, unread, NULL);
         spisor_memory_release(unread);
         return status;
     }
     int serving = 0;
-    spisor_status status = stub_accounts_any_enabled(&provider->hooks.accounts, &serving, refusal);
+    spisor_status status = stub_accounts_any_enabled(&connector->hooks.accounts, &serving, refusal);
     if (status == SPISOR_OK) {
         status = stub_catalog_fill(settings.model_count, serving, answer);
     }
@@ -34,15 +34,15 @@ spisor_status stub_provider_offer(const stub_provider *provider, forebay_connect
 }
 
 static spisor_status models(void *context, forebay_connector_models_answer *answer, spisor_refusal *refusal) {
-    const stub_provider *provider = context;
+    const stub_connector *connector = context;
     if (!SPISOR_IS_EMPTY_ANSWER(answer, MODELS_ANSWER_SHAPE)) {
-        return spisor_refuse_shape(refusal, "provider-stub's models");
+        return spisor_refuse_shape(refusal, "connector-stub's models");
     }
-    if (!stub_calls_enter(provider->calls)) {
+    if (!stub_calls_enter(connector->calls)) {
         return spisor_refuse(refusal, STUB_ENDED_MESSAGE, NULL);
     }
-    spisor_status status = stub_provider_offer(provider, answer, refusal);
-    stub_calls_leave(provider->calls);
+    spisor_status status = stub_connector_offer(connector, answer, refusal);
+    stub_calls_leave(connector->calls);
     return status;
 }
 
@@ -51,31 +51,31 @@ static int is_empty_handle_answer(const forebay_connector_handle_answer *answer)
            answer->failure == NULL && answer->stream == NULL;
 }
 
-static spisor_status served(const stub_provider *provider, const forebay_connector_handle_argument *argument,
+static spisor_status served(const stub_connector *connector, const forebay_connector_handle_argument *argument,
                             forebay_connector_handle_answer *answer) {
-    stub_call *call = stub_calls_begin(provider->calls, argument->token);
+    stub_call *call = stub_calls_begin(connector->calls, argument->token);
     if (call == NULL) {
         return SPISOR_OUT_OF_MEMORY;
     }
-    spisor_status status = stub_serve(provider, call, argument, answer);
+    spisor_status status = stub_serve(connector, call, argument, answer);
     if (answer->stream == NULL) {
-        stub_calls_end(provider->calls, call);
+        stub_calls_end(connector->calls, call);
     }
     return status;
 }
 
 static spisor_status handle(void *context, const forebay_connector_handle_argument *argument,
                             forebay_connector_handle_answer *answer, spisor_refusal *refusal) {
-    const stub_provider *provider = context;
+    const stub_connector *connector = context;
     if (argument == NULL || !spisor_has_shape(argument->size, HANDLE_ARGUMENT_SHAPE) || argument->request == NULL ||
         !is_empty_handle_answer(answer)) {
-        return spisor_refuse_shape(refusal, "provider-stub's handle");
+        return spisor_refuse_shape(refusal, "connector-stub's handle");
     }
-    if (!stub_calls_enter(provider->calls)) {
+    if (!stub_calls_enter(connector->calls)) {
         return stub_serve_ended(answer);
     }
-    spisor_status status = served(provider, argument, answer);
-    stub_calls_leave(provider->calls);
+    spisor_status status = served(connector, argument, answer);
+    stub_calls_leave(connector->calls);
     return status;
 }
 
@@ -116,27 +116,27 @@ static void release_handle_answer(void *context, forebay_connector_handle_answer
 
 static spisor_status cancel(void *context, const forebay_connector_cancel_argument *argument,
                             spisor_refusal *refusal) {
-    stub_provider *provider = context;
+    stub_connector *connector = context;
     if (argument == NULL || !spisor_has_shape(argument->size, CANCEL_ARGUMENT_SHAPE)) {
-        return spisor_refuse_shape(refusal, "provider-stub's cancel");
+        return spisor_refuse_shape(refusal, "connector-stub's cancel");
     }
-    stub_calls_cancel(provider->calls, argument->token);
+    stub_calls_cancel(connector->calls, argument->token);
     return SPISOR_OK;
 }
 
 /** Every account serves every model, so the one asked for changes nothing. */
 static spisor_status accounts(void *context, const forebay_connector_accounts_argument *argument,
                               forebay_connector_accounts_answer *answer, spisor_refusal *refusal) {
-    const stub_provider *provider = context;
+    const stub_connector *connector = context;
     if (argument == NULL || !spisor_has_shape(argument->size, ACCOUNTS_ARGUMENT_SHAPE) || argument->model == NULL ||
         !SPISOR_IS_EMPTY_ANSWER(answer, ACCOUNTS_ANSWER_SHAPE)) {
-        return spisor_refuse_shape(refusal, "provider-stub's accounts");
+        return spisor_refuse_shape(refusal, "connector-stub's accounts");
     }
-    if (!stub_calls_enter(provider->calls)) {
+    if (!stub_calls_enter(connector->calls)) {
         return spisor_refuse(refusal, STUB_ENDED_MESSAGE, NULL);
     }
-    spisor_status status = stub_offered_fill(&provider->hooks.accounts, provider->hooks.now(), answer, refusal);
-    stub_calls_leave(provider->calls);
+    spisor_status status = stub_offered_fill(&connector->hooks.accounts, connector->hooks.now(), answer, refusal);
+    stub_calls_leave(connector->calls);
     return status;
 }
 
@@ -147,10 +147,10 @@ static void release_accounts_answer(void *context, forebay_connector_accounts_an
     }
 }
 
-static void describe(stub_provider *provider) {
-    forebay_connector_definition *definition = &provider->definition;
+static void describe(stub_connector *connector) {
+    forebay_connector_definition *definition = &connector->definition;
     definition->size = (uint32_t)sizeof *definition;
-    definition->context = provider;
+    definition->context = connector;
     definition->models = models;
     definition->handle = handle;
     definition->next = next;
@@ -163,28 +163,28 @@ static void describe(stub_provider *provider) {
     definition->release_accounts_answer = release_accounts_answer;
 }
 
-stub_provider *stub_provider_open(const stub_hooks *hooks) {
-    stub_provider *provider = spisor_memory_allocate_zeroed(1, sizeof *provider);
+stub_connector *stub_connector_open(const stub_hooks *hooks) {
+    stub_connector *connector = spisor_memory_allocate_zeroed(1, sizeof *connector);
     stub_calls *calls = stub_calls_create();
-    if (provider == NULL || calls == NULL) {
-        spisor_memory_release(provider);
+    if (connector == NULL || calls == NULL) {
+        spisor_memory_release(connector);
         stub_calls_free(calls);
         return NULL;
     }
-    provider->hooks = *hooks;
-    provider->calls = calls;
-    describe(provider);
-    return provider;
+    connector->hooks = *hooks;
+    connector->calls = calls;
+    describe(connector);
+    return connector;
 }
 
-void stub_provider_close(stub_provider *provider) {
-    stub_calls_close(provider->calls);
-    provider->hooks.log_data = NULL;
+void stub_connector_close(stub_connector *connector) {
+    stub_calls_close(connector->calls);
+    connector->hooks.log_data = NULL;
 }
 
-void stub_provider_free(stub_provider *provider) {
-    if (provider != NULL) {
-        stub_calls_free(provider->calls);
-        spisor_memory_release(provider);
+void stub_connector_free(stub_connector *connector) {
+    if (connector != NULL) {
+        stub_calls_free(connector->calls);
+        spisor_memory_release(connector);
     }
 }

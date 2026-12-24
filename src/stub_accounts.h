@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_ACCOUNTS_H
-#define PROVIDER_STUB_ACCOUNTS_H
+#ifndef CONNECTOR_STUB_ACCOUNTS_H
+#define CONNECTOR_STUB_ACCOUNTS_H
 
 #include "cJSON.h"
 #include "forebay/accounts.h"

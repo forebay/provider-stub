@@ -1,9 +1,9 @@
-#ifndef PROVIDER_STUB_TEST_WORLD_H
-#define PROVIDER_STUB_TEST_WORLD_H
+#ifndef CONNECTOR_STUB_TEST_WORLD_H
+#define CONNECTOR_STUB_TEST_WORLD_H
 
 /**
  * @file
- * The stub's provider over forebay-library's real `accounts`, linked from its objects, a store in a fresh scratch
+ * The stub's connector over forebay-library's real `accounts`, linked from its objects, a store in a fresh scratch
  * folder, and the settings plugin.json defaults with a test's own laid over them; the clock and the dice are the
  * test's to set.
  */
@@ -19,7 +19,7 @@
 #include "spisor/allocation.h"
 #include "spisor/json_allocation.h"
 #include "spisor/json_value.h"
-#include "stub_provider.h"
+#include "stub_connector.h"
 
 #define WORLD_LOG_BYTES 4096
 #define WORLD_PATH_BYTES 512
@@ -40,7 +40,7 @@ typedef struct stub_world {
     char store[WORLD_PATH_BYTES + 32];
     cJSON *settings;
     char log[WORLD_LOG_BYTES];
-    stub_provider *provider;
+    stub_connector *connector;
     const forebay_connector_definition *definition;
 } stub_world;
 
@@ -79,14 +79,14 @@ static inline void world_open(stub_world *world, const char *overrides) {
     hooks.random = world_random;
     hooks.log = world_log;
     hooks.log_data = world;
-    world->provider = stub_provider_open(&hooks);
-    CHECK(world->provider != NULL);
-    world->definition = &world->provider->definition;
+    world->connector = stub_connector_open(&hooks);
+    CHECK(world->connector != NULL);
+    world->definition = &world->connector->definition;
 }
 
 static inline void world_close(stub_world *world) {
-    stub_provider_close(world->provider);
-    stub_provider_free(world->provider);
+    stub_connector_close(world->connector);
+    stub_connector_free(world->connector);
     cJSON_Delete(world->settings);
 }
 
@@ -94,7 +94,7 @@ static inline void world_close(stub_world *world) {
 static inline void world_login(stub_world *world, char *id, size_t capacity) {
     spisor_value_tree answer = SPISOR_INIT(spisor_value_tree);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    CHECK(stub_accounts_login(&world->provider->hooks.accounts, world_clock, &answer, &refusal) == SPISOR_OK);
+    CHECK(stub_accounts_login(&world->connector->hooks.accounts, world_clock, &answer, &refusal) == SPISOR_OK);
     const spisor_value *added = spisor_value_member(&answer.root, "added", 5);
     snprintf(id, capacity, "%s", added != NULL && added->kind == SPISOR_VALUE_TEXT ? added->text : "");
     spisor_value_release(&answer);

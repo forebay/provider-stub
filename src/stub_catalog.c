@@ -90,7 +90,7 @@ spisor_status stub_catalog_fill(double count, int serving, forebay_connector_mod
     for (size_t index = 0; index < model_count; index++) {
         fill_model(storage, index);
     }
-    answer->provider = STUB_PROVIDER_NAME;
+    answer->provider = STUB_CONNECTOR_NAME;
     answer->models = storage->models;
     answer->model_count = model_count;
     answer->has_ranking = 0;

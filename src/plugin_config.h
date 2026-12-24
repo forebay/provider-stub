@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_PLUGIN_CONFIG_H
-#define PROVIDER_STUB_PLUGIN_CONFIG_H
+#ifndef CONNECTOR_STUB_PLUGIN_CONFIG_H
+#define CONNECTOR_STUB_PLUGIN_CONFIG_H
 
 #include "spisor/value.h"
 #include "weivel/services.h"

@@ -13,7 +13,7 @@
 #include "stub_serve.h"
 #include "threads.h"
 
-#define DEFAULT_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
+#define DEFAULT_TEXT "Hello from connector-stub: the provider pipeline works end to end. (served by stub-model)"
 #define BLANK_TEXT "stub response (served by stub-model)"
 #define LONG_LATENCY 30000
 #define ID_BYTES 64
@@ -114,7 +114,7 @@ static void expect_catalog(stub_world *world, const char *expected, const char *
     forebay_connector_models_answer answer;
     char ids[512];
     catalog_ids(world, ids, sizeof ids, &answer);
-    if (strcmp(ids, expected) != 0 || strcmp(answer.provider, "provider-stub") != 0 ||
+    if (strcmp(ids, expected) != 0 || strcmp(answer.provider, "connector-stub") != 0 ||
         strcmp(answer.default_model, "stub-model") != 0 || answer.has_ranking != 0) {
         check_fail(label, "expected the models \"%s\", got \"%s\"", expected, ids);
     }
@@ -246,7 +246,7 @@ static void answers_thrown_when_the_accounts_service_refuses_the_claim(void) {
     world_login(&world, id, sizeof id);
     write_store(&world, "not a store");
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
-    expect_thrown(&answer, "provider-stub could not serve the request", "an unreadable store");
+    expect_thrown(&answer, "connector-stub could not serve the request", "an unreadable store");
     released(&world, &answer);
     world_close(&world);
 }
@@ -350,9 +350,9 @@ static void logs_why_a_report_was_declined_and_answers_still(void) {
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    forebay_accounts_definition declining = *world.provider->hooks.accounts.service;
+    forebay_accounts_definition declining = *world.connector->hooks.accounts.service;
     declining.report = malformed_report;
-    world.provider->hooks.accounts.service = &declining;
+    world.connector->hooks.accounts.service = &declining;
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
     expect_response(&answer, DEFAULT_TEXT, "a declined report");
     if (strstr(world.log, "went: every number is not finite") == NULL) {
@@ -601,7 +601,7 @@ static void records_a_success_when_the_call_finished_and_not_when_it_claimed(voi
     char id[ID_BYTES];
     world_open(&world, "{}");
     world_login(&world, id, sizeof id);
-    world.provider->hooks.now = ticking_now;
+    world.connector->hooks.now = ticking_now;
     double claimed_at = world_clock + TICK_MILLISECONDS;
     CHECK(handled(&world, 1, 0, &served) == SPISOR_OK);
     expect_response(&served, DEFAULT_TEXT, "a call with a moving clock");
@@ -814,9 +814,9 @@ static void logs_a_failed_report_whole_however_long_the_id(void) {
     fill_long_id(id);
     world_open(&world, "{}");
     store_account(&world, id);
-    forebay_accounts_definition declining = *world.provider->hooks.accounts.service;
+    forebay_accounts_definition declining = *world.connector->hooks.accounts.service;
     declining.report = malformed_report;
-    world.provider->hooks.accounts.service = &declining;
+    world.connector->hooks.accounts.service = &declining;
     CHECK(handled(&world, 1, 0, &answer) == SPISOR_OK);
     CHECK(strstr(world.log, id) != NULL && strstr(world.log, "went: every number is not finite") != NULL);
     released(&world, &answer);

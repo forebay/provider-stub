@@ -1,6 +1,6 @@
 /**
  * @file
- * The methods of `provider-stub:accounts`, which the manifest's `login` and `accounts` actions call, over
+ * The methods of `connector-stub:accounts`, which the manifest's `login` and `accounts` actions call, over
  * forebay-library's real `accounts` in a store whose folder does not exist yet.
  */
 
@@ -88,7 +88,7 @@ static void logs_accounts_in_and_lists_them_making_the_store_folder(void) {
     snprintf(store, sizeof store, "%s/accounts.json", folder);
     stub_accounts accounts = {forebay_accounts_definition_of(), store, folder};
     plugin_actions actions;
-    plugin_actions_describe(&actions, &accounts, world.provider, world_now);
+    plugin_actions_describe(&actions, &accounts, world.connector, world_now);
     listed_account none[1] = {{"", ""}};
     expect_listed(&actions, none, 0);
     expect_added(&actions, "stub-1@example.com");
@@ -105,7 +105,7 @@ static void answers_a_failure_with_the_reason_the_store_gives(void) {
     fputs("not a store", file);
     fclose(file);
     plugin_actions actions;
-    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world.provider, world_now);
+    plugin_actions_describe(&actions, &world.connector->hooks.accounts, world.connector, world_now);
     weivel_c_operation_answer answer;
     CHECK(called(&actions, "login", &answer) == WEIVEL_C_STATUS_FAILED);
     CHECK(answer.reason != NULL && answer.reason[0] != '\0');
@@ -150,7 +150,7 @@ static void a_sign_in_asks_for_its_code_and_takes_that_one_alone(void) {
     stub_world world;
     world_open(&world, "{}");
     plugin_actions actions;
-    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world.provider, world_now);
+    plugin_actions_describe(&actions, &world.connector->hooks.accounts, world.connector, world_now);
     weivel_c_operation_answer answer;
     CHECK(called(&actions, "signIn", &answer) == WEIVEL_C_STATUS_OK);
     const spisor_value *ask = spisor_value_member(result_of(&answer), "ask", 3);
@@ -174,7 +174,7 @@ static void an_account_is_paused_resumed_and_removed(void) {
     stub_world world;
     world_open(&world, "{}");
     plugin_actions actions;
-    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world.provider, world_now);
+    plugin_actions_describe(&actions, &world.connector->hooks.accounts, world.connector, world_now);
     expect_added(&actions, "stub-1@example.com");
     expect_done(&actions, "pause", "stub-1@example.com");
     listed_account paused[] = {{"stub-1@example.com", "paused"}};
@@ -195,12 +195,12 @@ static void a_limited_account_is_listed_with_when_it_frees(void) {
     stub_world world;
     world_open(&world, "{}");
     plugin_actions actions;
-    plugin_actions_describe(&actions, &world.provider->hooks.accounts, world.provider, world_now);
+    plugin_actions_describe(&actions, &world.connector->hooks.accounts, world.connector, world_now);
     expect_added(&actions, "stub-1@example.com");
     stub_report limited = {"stub-1@example.com", FOREBAY_ACCOUNTS_RATE_LIMITED, world_now(), 0, 1,
                            world_now() + 60000};
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    CHECK(stub_accounts_report(&world.provider->hooks.accounts, &limited, &refusal) == SPISOR_OK);
+    CHECK(stub_accounts_report(&world.connector->hooks.accounts, &limited, &refusal) == SPISOR_OK);
     spisor_refusal_release(&refusal);
     weivel_c_operation_answer answer;
     CHECK(called(&actions, "list", &answer) == WEIVEL_C_STATUS_OK);
@@ -209,7 +209,7 @@ static void a_limited_account_is_listed_with_when_it_frees(void) {
              "{\"items\": [{\"id\": \"stub-1@example.com\", \"label\": \"stub-1@example.com\", \"state\": \"limited\", "
              "\"until\": %.0f}], \"models\": [{\"id\": \"stub-model\", \"name\": \"Stub Default\"}, "
              "{\"id\": \"stub-pro\", \"name\": \"Stub Pro\"}, {\"id\": \"stub-fast\", \"name\": \"Stub Fast\"}], "
-             "\"provider\": \"provider-stub\"}",
+             "\"provider\": \"connector-stub\"}",
              world_now() + 60000);
     expect_json(&answer, expected);
     world_close(&world);

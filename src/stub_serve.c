@@ -18,13 +18,13 @@
 #define NONE_LEFT_MESSAGE "no stub account is available: at least one is rate limited"
 #define LIMITED_FORMAT "the stub account %s is rate limited until its reset"
 #define NO_ACCOUNT_MESSAGE "no stub account can serve: add one with the login action"
-#define NOT_SERVED_PREFIX "provider-stub could not serve the request: "
-#define NOT_REPORTED_FORMAT "provider-stub could not report how a request on %s went: %s"
-#define NOT_REPORTED_MESSAGE "provider-stub could not report how a request went: out of memory"
+#define NOT_SERVED_PREFIX "connector-stub could not serve the request: "
+#define NOT_REPORTED_FORMAT "connector-stub could not report how a request on %s went: %s"
+#define NOT_REPORTED_MESSAGE "connector-stub could not report how a request went: out of memory"
 
 /** One request being served: what it reads, and the claim it made. */
 typedef struct serving {
-    const stub_provider *provider;
+    const stub_connector *connector;
     stub_call *call;
     const forebay_connector_handle_argument *argument;
     forebay_connector_handle_answer *answer;
@@ -62,7 +62,7 @@ static const char *declined_because(const spisor_refusal *refusal) {
  * long after the claim; a report that fails is logged, and the answer still given.
  */
 static void reported(const serving *request, uint32_t outcome, int has_reset_at, double reset_at) {
-    const stub_hooks *hooks = &request->provider->hooks;
+    const stub_hooks *hooks = &request->connector->hooks;
     stub_report report = {request->claim.id, outcome, hooks->now(), hooks->random(), has_reset_at, reset_at};
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
     spisor_status status = stub_accounts_report(&hooks->accounts, &report, &refusal);
@@ -100,7 +100,7 @@ static spisor_status unavailable(serving *request) {
 
 /**
  * With the stub's own limit holding an account and no other available, the answer is the rate limit with the wait
- * until the soonest frees, on which a proxy falls back to its next provider as it would not on a 503.
+ * until the soonest frees, on which a proxy falls back to its next connector as it would not on a 503.
  */
 static spisor_status limit_leaves_none(serving *request) {
     stub_retry retry = retry_of_claim(request);
@@ -109,7 +109,7 @@ static spisor_status limit_leaves_none(serving *request) {
 
 static spisor_status nobody_available(serving *request, spisor_refusal *refusal) {
     int holds = 0;
-    spisor_status status = stub_rate_limit_holds(&request->settings, &request->provider->hooks.accounts, request->now,
+    spisor_status status = stub_rate_limit_holds(&request->settings, &request->connector->hooks.accounts, request->now,
                                                  &holds, refusal);
     if (status != SPISOR_OK) {
         return status;
@@ -133,7 +133,7 @@ static spisor_status limited(serving *request) {
 }
 
 static int rolled_failure(const serving *request) {
-    return request->settings.fail_rate > 0 && request->provider->hooks.random() < request->settings.fail_rate;
+    return request->settings.fail_rate > 0 && request->connector->hooks.random() < request->settings.fail_rate;
 }
 
 /**
@@ -148,14 +148,14 @@ static spisor_status overloaded(serving *request) {
 }
 
 static int was_cancelled(const serving *request) {
-    stub_calls *calls = request->provider->calls;
+    stub_calls *calls = request->connector->calls;
     double latency = request->settings.latency_milliseconds;
     int waited = latency <= 0 || stub_calls_waited(calls, request->call, latency);
     return !waited || stub_calls_cancelled(calls, request->call);
 }
 
 static spisor_status cancelled(serving *request) {
-    logged(&request->provider->hooks, STUB_LOG_INFO, STUB_CANCELLED_MESSAGE);
+    logged(&request->connector->hooks, STUB_LOG_INFO, STUB_CANCELLED_MESSAGE);
     return answer_thrown(request->answer, "", STUB_CANCELLED_MESSAGE);
 }
 
@@ -180,7 +180,7 @@ static spisor_status canned(serving *request) {
         if (answer->stream == NULL) {
             return SPISOR_OUT_OF_MEMORY;
         }
-        stub_stream_belongs_to(answer->stream, request->provider->calls, request->call,
+        stub_stream_belongs_to(answer->stream, request->connector->calls, request->call,
                                request->settings.stream_latency_milliseconds);
         return SPISOR_OK;
     }
@@ -220,9 +220,9 @@ static spisor_status served_on_claim(serving *request, spisor_refusal *refusal) 
 }
 
 static spisor_status served_with_settings(serving *request) {
-    const stub_accounts *accounts = &request->provider->hooks.accounts;
+    const stub_accounts *accounts = &request->connector->hooks.accounts;
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    request->now = request->provider->hooks.now();
+    request->now = request->connector->hooks.now();
     spisor_status status =
         stub_accounts_acquire(accounts, request->argument->account, request->settings.strategy, request->now,
                               &request->claim, &refusal);
@@ -245,18 +245,18 @@ static spisor_status empty_unless_ok(spisor_status status, forebay_connector_han
     return status;
 }
 
-spisor_status stub_serve(const stub_provider *provider, stub_call *call,
+spisor_status stub_serve(const stub_connector *connector, stub_call *call,
                          const forebay_connector_handle_argument *argument, forebay_connector_handle_answer *answer) {
     serving request;
     memset(&request, 0, sizeof request);
-    request.provider = provider;
+    request.connector = connector;
     request.call = call;
     request.argument = argument;
     request.answer = answer;
     request.claim.size = (uint32_t)sizeof request.claim;
     char *refusal = NULL;
     spisor_status status = SPISOR_OUT_OF_MEMORY;
-    if (stub_settings_read(&provider->hooks.settings, &request.settings, &refusal)) {
+    if (stub_settings_read(&connector->hooks.settings, &request.settings, &refusal)) {
         status = served_with_settings(&request);
         stub_settings_release(&request.settings);
     } else if (refusal != NULL) {

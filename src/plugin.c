@@ -2,7 +2,7 @@
  * @file
  * The plugin's entry on weivel/c's layer. Activation finds forebay-library's `accounts`, the host's config and the
  * plugin's folder, provides `forebay.connector` over the store `<plugin folder>/accounts.json`, and registers the
- * methods `provider-stub:accounts`; deactivation ends the calls still running, waits for them and frees what they read.
+ * methods `connector-stub:accounts`; deactivation ends the calls still running, waits for them and frees what they read.
  */
 
 #include <string.h>
@@ -17,31 +17,31 @@
 #include "spisor/mutex.h"
 #include "spisor/path.h"
 #include "stub_clock.h"
-#include "stub_provider.h"
+#include "stub_connector.h"
 #include "stub_text.h"
 
 #if defined(_WIN32)
-#define PROVIDER_STUB_EXPORT __declspec(dllexport)
+#define CONNECTOR_STUB_EXPORT __declspec(dllexport)
 #define ON_WINDOWS 1
 #else
-#define PROVIDER_STUB_EXPORT __attribute__((visibility("default")))
+#define CONNECTOR_STUB_EXPORT __attribute__((visibility("default")))
 #define ON_WINDOWS 0
 #endif
 
-#define PROVIDER_CAPABILITY "forebay.connector"
+#define CONNECTOR_CAPABILITY "forebay.connector"
 #define ACCOUNTS_SERVICE "forebay.accounts"
-#define ACTIONS_SERVICE "provider-stub:accounts"
+#define ACTIONS_SERVICE "connector-stub:accounts"
 #define STORE_FILE "accounts.json"
 #define OUT_OF_MEMORY "out of memory"
 #define NO_FOLDER "the host names no folder for the plugin"
 #define NO_CONFIG "the host offers the plugin no config that can read a setting whole"
 
 /**
- * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the provider and the
+ * One activation: its context, NULL once it ended, the folder and store it keeps accounts in, the connector and the
  * actions.
  *
- * @implNote An ended one keeps its provider, closed, and its actions until the library is unloaded, and no later
- * activation takes their place: the host releases what the provider answered through its definition only after the
+ * @implNote An ended one keeps its connector, closed, and its actions until the library is unloaded, and no later
+ * activation takes their place: the host releases what the connector answered through its definition only after the
  * deactivation, and a caller that still holds the definition or the methods is told so instead of reaching the next
  * activation or freed memory. What stays is a few hundred bytes for each activation.
  */
@@ -50,7 +50,7 @@ typedef struct activation {
     weivel_c_context *context;
     char *folder;
     char *store;
-    stub_provider *provider;
+    stub_connector *connector;
     plugin_actions actions;
 } activation;
 
@@ -102,8 +102,8 @@ static int find_store(activation *self, const char **why) {
     return 1;
 }
 
-/** The provider over the accounts service, the config and the log; 0 with `*why` set when the host lacks one. */
-static int open_provider(activation *self, const char **why) {
+/** The connector over the accounts service, the config and the log; 0 with `*why` set when the host lacks one. */
+static int open_connector(activation *self, const char **why) {
     stub_hooks hooks;
     memset(&hooks, 0, sizeof hooks);
     hooks.accounts.service = service(self->context, ACCOUNTS_SERVICE, OUT_OF_MEMORY, why);
@@ -129,11 +129,11 @@ static int open_provider(activation *self, const char **why) {
     hooks.now = stub_clock_now;
     hooks.random = stub_random_fraction;
     hooks.log = log_line;
-    self->provider = stub_provider_open(&hooks);
-    if (self->provider == NULL) {
+    self->connector = stub_connector_open(&hooks);
+    if (self->connector == NULL) {
         *why = OUT_OF_MEMORY;
     }
-    return self->provider != NULL;
+    return self->connector != NULL;
 }
 
 /** Whether the host took what the plugin offered; 0 with `*why` saying `declined`, or that memory ran out. */
@@ -145,12 +145,12 @@ static int accepted(weivel_c_status status, const char *declined, const char **w
 }
 
 static int offer(activation *self, const char **why) {
-    weivel_c_status provided = weivel_c_context_provide_capability(self->context, PROVIDER_CAPABILITY,
-                                                                   &self->provider->definition, NULL, NULL);
+    weivel_c_status provided = weivel_c_context_provide_capability(self->context, CONNECTOR_CAPABILITY,
+                                                                   &self->connector->definition, NULL, NULL);
     if (!accepted(provided, "forebay.connector could not be provided", why)) {
         return 0;
     }
-    plugin_actions_describe(&self->actions, &self->provider->hooks.accounts, self->provider,
+    plugin_actions_describe(&self->actions, &self->connector->hooks.accounts, self->connector,
                             stub_clock_now);
     weivel_c_status registered = weivel_c_context_register_methods(self->context, ACTIONS_SERVICE,
                                                                    &self->actions.methods, NULL, NULL, NULL);
@@ -167,7 +167,7 @@ static void free_store_paths(activation *self) {
 /** Frees an activation nobody outside holds anything of: one that provided nothing, or one past the unload. */
 static void discard(activation *self) {
     free_store_paths(self);
-    stub_provider_free(self->provider);
+    stub_connector_free(self->connector);
     spisor_memory_release(self);
 }
 
@@ -196,7 +196,7 @@ static activation *taken(const weivel_c_context *context) {
 static void end(const weivel_c_context *context) {
     activation *self = taken(context);
     if (self != NULL) {
-        stub_provider_close(self->provider);
+        stub_connector_close(self->connector);
         free_store_paths(self);
     }
 }
@@ -224,7 +224,7 @@ static uint32_t activate(void *data, weivel_c_context *context, weivel_c_complet
         return WEIVEL_C_ENTRY_FAILED;
     }
     self->context = context;
-    if (!find_store(self, reason) || !open_provider(self, reason)) {
+    if (!find_store(self, reason) || !open_connector(self, reason)) {
         discard(self);
         return WEIVEL_C_ENTRY_FAILED;
     }
@@ -245,7 +245,7 @@ static uint32_t deactivate(void *data, weivel_c_context *context, weivel_c_compl
     return WEIVEL_C_ENTRY_DONE;
 }
 
-PROVIDER_STUB_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
+CONNECTOR_STUB_EXPORT weivel_c_status weivel_c_plugin_entry(weivel_c_entry *entry) {
     entry->activate = activate;
     entry->deactivate = deactivate;
     entry->data = NULL;

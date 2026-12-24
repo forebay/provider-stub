@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_OFFERED_H
-#define PROVIDER_STUB_OFFERED_H
+#ifndef CONNECTOR_STUB_OFFERED_H
+#define CONNECTOR_STUB_OFFERED_H
 
 #include "forebay/connector.h"
 #include "stub_accounts.h"

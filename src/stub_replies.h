@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_REPLIES_H
-#define PROVIDER_STUB_REPLIES_H
+#ifndef CONNECTOR_STUB_REPLIES_H
+#define CONNECTOR_STUB_REPLIES_H
 
 #include <stdint.h>
 

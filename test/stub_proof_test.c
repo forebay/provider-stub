@@ -10,13 +10,13 @@
 
 #include <time.h>
 
-#define STUB "provider-stub"
-#define CALLER "provider-caller"
-#define SECOND_CALLER "provider-caller-second"
+#define STUB "connector-stub"
+#define CALLER "connector-caller"
+#define SECOND_CALLER "connector-caller-second"
 #define SECOND_LANGUAGE "second"
-#define SERVED_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
-#define CANCELLED_TEXT "provider-stub's call was cancelled before it was served"
-#define STREAM_CANCELLED_TEXT "provider-stub's stream was cancelled before its end"
+#define SERVED_TEXT "Hello from connector-stub: the provider pipeline works end to end. (served by stub-model)"
+#define CANCELLED_TEXT "connector-stub's call was cancelled before it was served"
+#define STREAM_CANCELLED_TEXT "connector-stub's stream was cancelled before its end"
 #define MANIFEST_BYTES 4096
 #define SETTINGS_BYTES 512
 #define LIMIT_MILLISECONDS 600000.0
@@ -128,10 +128,10 @@ static void the_stub_serves_through_the_host_after_its_login_action(void) {
     host_world world;
     install_world(&world, "serves", "{}");
     expect_action(&world, CALLER, "count", "1 providers");
-    expect_action(&world, CALLER, "models", "provider-stub:");
+    expect_action(&world, CALLER, "models", "connector-stub:");
     expect_action(&world, CALLER, "handle", "failure 503");
     expect_action(&world, STUB, "login", "stub-1@example.com");
-    expect_action(&world, CALLER, "models", "provider-stub: stub-model stub-pro stub-fast");
+    expect_action(&world, CALLER, "models", "connector-stub: stub-model stub-pro stub-fast");
     expect_action(&world, CALLER, "handle", "response: " SERVED_TEXT);
     expect_action(&world, CALLER, "handle-stream", "stream of 6 events: " SERVED_TEXT);
     expect_action(&world, STUB, "accounts", "stub-1@example.com");

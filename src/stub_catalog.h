@@ -1,9 +1,9 @@
-#ifndef PROVIDER_STUB_CATALOG_H
-#define PROVIDER_STUB_CATALOG_H
+#ifndef CONNECTOR_STUB_CATALOG_H
+#define CONNECTOR_STUB_CATALOG_H
 
 #include "forebay/connector.h"
 
-#define STUB_PROVIDER_NAME "provider-stub"
+#define STUB_CONNECTOR_NAME "connector-stub"
 #define STUB_DEFAULT_MODEL_ID "stub-model"
 
 /**

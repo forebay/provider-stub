@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_TEXT_H
-#define PROVIDER_STUB_TEXT_H
+#ifndef CONNECTOR_STUB_TEXT_H
+#define CONNECTOR_STUB_TEXT_H
 
 #if defined(__GNUC__) || defined(__clang__)
 #define STUB_FORMATS __attribute__((format(printf, 1, 2)))

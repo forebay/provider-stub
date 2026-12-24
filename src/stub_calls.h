@@ -1,10 +1,10 @@
-#ifndef PROVIDER_STUB_CALLS_H
-#define PROVIDER_STUB_CALLS_H
+#ifndef CONNECTOR_STUB_CALLS_H
+#define CONNECTOR_STUB_CALLS_H
 
 #include <stdint.h>
 
 /** What a call that comes after stub_calls_close is told. */
-#define STUB_ENDED_MESSAGE "provider-stub was deactivated and serves no more calls"
+#define STUB_ENDED_MESSAGE "connector-stub was deactivated and serves no more calls"
 
 /** One call under the token its handle argument carried, until it answered or the stream it answered is released. */
 typedef struct stub_call stub_call;

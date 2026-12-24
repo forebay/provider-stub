@@ -68,12 +68,12 @@ static outcome handle(uint32_t stream) {
     argument.request = &request;
     forebay_connector_handle_answer answer;
     start_empty(&answer, sizeof answer);
-    const forebay_connector_definition *provider = host.provided;
-    spisor_status status = provider->handle(provider->context, &argument, &answer, NULL);
+    const forebay_connector_definition *connector = host.provided;
+    spisor_status status = connector->handle(connector->context, &argument, &answer, NULL);
     CHECK(empty_unless_answered(status, &answer, sizeof answer) == status);
     outcome came = told(status == SPISOR_OUT_OF_MEMORY, status == SPISOR_OK ? text_of_handle(&answer) : "not OK");
-    provider->release_stream(provider->context, answer.stream);
-    provider->release_handle_answer(provider->context, &answer);
+    connector->release_stream(connector->context, answer.stream);
+    connector->release_handle_answer(connector->context, &answer);
     return came;
 }
 
@@ -87,7 +87,7 @@ static outcome streamed_reply(void) {
 
 /** Cancels the calls of token 0, which `handle` above makes, over and over until it is told to stop. */
 typedef struct canceller {
-    const forebay_connector_definition *provider;
+    const forebay_connector_definition *connector;
     spisor_mutex lock;
     int stopped;
 } canceller;
@@ -103,7 +103,7 @@ static void cancel_until_stopped(void *data) {
     canceller *self = data;
     forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
     while (!is_stopped(self)) {
-        self->provider->cancel(self->provider->context, &cancel, NULL);
+        self->connector->cancel(self->connector->context, &cancel, NULL);
         stub_clock_pause(1);
     }
 }
@@ -121,17 +121,17 @@ static outcome cancelled_reply(void) {
 }
 
 static outcome models(void) {
-    const forebay_connector_definition *provider = host.provided;
+    const forebay_connector_definition *connector = host.provided;
     forebay_connector_models_answer answer;
     start_empty(&answer, sizeof answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    spisor_status status = provider->models(provider->context, &answer, &refusal);
+    spisor_status status = connector->models(connector->context, &answer, &refusal);
     CHECK(empty_unless_answered(status, &answer, sizeof answer) == status);
     char text[TEXT_BYTES];
     snprintf(text, sizeof text, "%zu models %s", answer.model_count,
              refusal.detail == NULL ? "" : refusal.detail);
-    provider->release_models_answer(provider->context, &answer);
-    provider->release_refusal(provider->context, &refusal);
+    connector->release_models_answer(connector->context, &answer);
+    connector->release_refusal(connector->context, &refusal);
     return told(status == SPISOR_OUT_OF_MEMORY, text);
 }
 
