@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_CLOCK_H
-#define PROVIDER_STUB_CLOCK_H
+#ifndef CONNECTOR_STUB_CLOCK_H
+#define CONNECTOR_STUB_CLOCK_H
 
 /** Milliseconds since the Unix epoch, the time every accounts call and reset is given in. */
 double stub_clock_now(void);

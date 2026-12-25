@@ -1,37 +1,50 @@
 {
-  "api": 1,
-  "importName": "provider-stub",
-  "id": "provider-stub",
-  "version": "4.0.0",
+  "importName": "connector-stub",
+  "id": "connector-stub",
+  "version": "5.0.0",
   "language": "c",
-  "entry": "provider-stub.plugin",
+  "contracts": {
+    "weivel.c": 1,
+    "connector-stub:accounts": 1,
+    "forebay.accounts": 1,
+    "weivel.config": 1,
+    "weivel.paths": 1,
+    "weivel.log": 1,
+    "forebay.connector": 1
+  },
+  "entry": "connector-stub.plugin",
   "displayName": "Stub",
   "capabilities": {
-    "provides": ["forebay.provider"],
+    "provides": ["forebay.connector"],
     "consumes": []
   },
   "services": {
-    "provides": ["provider-stub:accounts"],
-    "consumes": ["accounts", "weivel.config", "weivel.paths", "weivel.log"]
+    "provides": ["connector-stub:accounts"],
+    "consumes": [
+      {"id": "forebay.accounts", "optional": false},
+      {"id": "weivel.config", "optional": false},
+      {"id": "weivel.paths", "optional": false},
+      {"id": "weivel.log", "optional": false}
+    ]
   },
   "actions": {
     "login": {
       "label": "Add a demo account",
       "call": {
-        "service": "provider-stub:accounts",
+        "service": "connector-stub:accounts",
         "method": "login"
       }
     },
     "sign-in": {
       "label": "Sign in with a code",
       "inputs": {"code": {"type": "text", "label": "Code", "optional": true}},
-      "call": {"service": "provider-stub:accounts", "method": "signIn"}
+      "call": {"service": "connector-stub:accounts", "method": "signIn"}
     },
     "accounts": {
       "label": "List demo accounts",
       "answers": "items",
       "call": {
-        "service": "provider-stub:accounts",
+        "service": "connector-stub:accounts",
         "method": "list"
       }
     },
@@ -40,14 +53,14 @@
       "item": "account",
       "states": ["ready", "limited"],
       "inputs": {"account": {"type": "text", "label": "Account id"}},
-      "call": {"service": "provider-stub:accounts", "method": "pause"}
+      "call": {"service": "connector-stub:accounts", "method": "pause"}
     },
     "resume": {
       "label": "Resume",
       "item": "account",
       "states": ["paused"],
       "inputs": {"account": {"type": "text", "label": "Account id"}},
-      "call": {"service": "provider-stub:accounts", "method": "resume"}
+      "call": {"service": "connector-stub:accounts", "method": "resume"}
     },
     "remove": {
       "label": "Remove account",
@@ -55,14 +68,14 @@
       "tone": "danger",
       "confirm": "Remove this account? It is signed out, and needs a new sign-in to come back.",
       "inputs": {"account": {"type": "text", "label": "Account id"}},
-      "call": {"service": "provider-stub:accounts", "method": "remove"}
+      "call": {"service": "connector-stub:accounts", "method": "remove"}
     }
   },
   "config": {
     "defaults": {
       "account_selection_strategy": "hybrid",
       "logging": true,
-      "response_text": "Hello from provider-stub: the provider pipeline works end to end.",
+      "response_text": "Hello from connector-stub: the provider pipeline works end to end.",
       "model_count": 3,
       "latency_ms": 0,
       "stream_latency_ms": 0,
@@ -85,8 +98,8 @@
     "rate_limit_until": {"type": "number", "layer": "portable", "label": "When the rate limit resets, in milliseconds since the Unix epoch"}
   },
   "repo": {
-    "role": "Example reference provider",
-    "category": "ai-provider",
+    "role": "Example connector",
+    "category": "ai-connector",
     "tech": ["c"]
   }
 }

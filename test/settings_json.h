@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_TEST_SETTINGS_JSON_H
-#define PROVIDER_STUB_TEST_SETTINGS_JSON_H
+#ifndef CONNECTOR_STUB_TEST_SETTINGS_JSON_H
+#define CONNECTOR_STUB_TEST_SETTINGS_JSON_H
 
 /**
  * @file
@@ -10,7 +10,7 @@
 #include "cJSON.h"
 
 static inline cJSON *manifest_defaults(void) {
-    char *text = check_read_text(PROVIDER_STUB_MANIFEST_PATH);
+    char *text = check_read_text(CONNECTOR_STUB_MANIFEST_PATH);
     cJSON *manifest = text == NULL ? NULL : cJSON_Parse(text);
     free(text);
     cJSON *config = cJSON_GetObjectItemCaseSensitive(manifest, "config");

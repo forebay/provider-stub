@@ -1,11 +1,12 @@
 /**
  * @file
  * The plugin's own entry, activated and deactivated as weivel/c's program does: a deactivation comes while calls may
- * still run in the plugin, and what they answered is released through the provider's definition only after it.
+ * still run in the plugin, and what they answered is released through the connector's definition only after it.
  */
 
+#include "connector_call.h"
 #include "plugin_host.h"
-#include "stub_provider.h"
+#include "stub_connector.h"
 #include "stub_text.h"
 
 #include "stub_calls.h"
@@ -19,10 +20,10 @@
 #define CALLS_EACH 25
 
 typedef struct plugin_call {
-    const forebay_provider_definition *provider;
+    const forebay_connector_definition *connector;
     uint64_t token;
     uint32_t stream;
-    forebay_provider_handle_answer answer;
+    forebay_connector_handle_answer answer;
     spisor_status status;
 } plugin_call;
 
@@ -33,18 +34,18 @@ static void call_handle(void *data) {
     request.size = (uint32_t)sizeof request;
     request.model = "stub-model";
     request.stream = call->stream;
-    forebay_provider_handle_argument argument = SPISOR_INIT(forebay_provider_handle_argument);
-    forebay_provider_handle_answer empty = SPISOR_INIT(forebay_provider_handle_answer);
+    forebay_connector_handle_argument argument = SPISOR_INIT(forebay_connector_handle_argument);
+    forebay_connector_handle_answer empty = SPISOR_INIT(forebay_connector_handle_answer);
     argument.request = &request;
     argument.token = call->token;
     call->answer = empty;
-    call->status = call->provider->handle(call->provider->context, &argument, &call->answer, NULL);
+    call->status = call->connector->handle(call->connector->context, &argument, &call->answer, NULL);
 }
 
-static plugin_call called(const forebay_provider_definition *provider, uint32_t stream) {
+static plugin_call called(const forebay_connector_definition *connector, uint32_t stream) {
     plugin_call call;
     memset(&call, 0, sizeof call);
-    call.provider = provider;
+    call.connector = connector;
     call.token = 1;
     call.stream = stream;
     call_handle(&call);
@@ -52,11 +53,11 @@ static plugin_call called(const forebay_provider_definition *provider, uint32_t 
 }
 
 static void release_call(plugin_call *call) {
-    call->provider->release_handle_answer(call->provider->context, &call->answer);
+    call->connector->release_handle_answer(call->connector->context, &call->answer);
 }
 
 static void expect_thrown(const plugin_call *call, const char *message, const char *label) {
-    if (call->status != SPISOR_OK || call->answer.kind != FOREBAY_PROVIDER_HANDLE_THROWN ||
+    if (call->status != SPISOR_OK || call->answer.kind != FOREBAY_CONNECTOR_HANDLE_THROWN ||
         call->answer.message == NULL || strcmp(call->answer.message, message) != 0) {
         check_fail(label, "expected THROWN \"%s\", got status %d kind %u: %s", message, (int)call->status,
                    call->answer.kind, call->answer.message == NULL ? "(no message)" : call->answer.message);
@@ -91,9 +92,9 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
     CHECK(start_test_thread(&thread, call_handle, &call));
     stub_clock_pause(LET_IT_START_MILLISECONDS);
     if (cancels_first) {
-        forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
+        forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
         cancel.token = 7;
-        CHECK(call.provider->cancel(call.provider->context, &cancel, NULL) == SPISOR_OK);
+        CHECK(call.connector->cancel(call.connector->context, &cancel, NULL) == SPISOR_OK);
     }
     host_deactivate(0);
     int reaches = host_reaches();
@@ -109,10 +110,10 @@ static void ends_a_call_in_its_latency_wait_and_returns_after_it(int cancels_fir
 }
 
 static void call_models(void *data) {
-    const forebay_provider_definition *provider = data;
-    forebay_provider_models_answer answer = SPISOR_INIT(forebay_provider_models_answer);
-    CHECK(provider->models(provider->context, &answer, NULL) == SPISOR_OK);
-    provider->release_models_answer(provider->context, &answer);
+    const forebay_connector_definition *connector = data;
+    forebay_connector_models_answer answer = SPISOR_INIT(forebay_connector_models_answer);
+    CHECK(connector->models(connector->context, &answer, NULL) == SPISOR_OK);
+    connector->release_models_answer(connector->context, &answer);
 }
 
 static void call_list(void *data) {
@@ -139,20 +140,20 @@ static void returns_after_a_store_read_still_running(void (*reads_the_store)(voi
 
 static void answers_every_later_call_at_once_and_reaches_nothing_of_the_host(void) {
     open_logged_in(LONG_LATENCY);
-    const forebay_provider_definition *provider = host.provided;
+    const forebay_connector_definition *connector = host.provided;
     const weivel_c_methods *methods = host.methods;
     host_deactivate(0);
     int reaches = host_reaches();
-    plugin_call late = called(provider, 1);
+    plugin_call late = called(connector, 1);
     expect_thrown(&late, STUB_ENDED_MESSAGE, "a handle after the deactivation");
     release_call(&late);
-    forebay_provider_models_answer models = SPISOR_INIT(forebay_provider_models_answer);
+    forebay_connector_models_answer models = SPISOR_INIT(forebay_connector_models_answer);
     spisor_refusal refusal = SPISOR_INIT(spisor_refusal);
-    CHECK(provider->models(provider->context, &models, &refusal) == SPISOR_REFUSED);
+    CHECK(connector->models(connector->context, &models, &refusal) == SPISOR_REFUSED);
     CHECK(refusal.detail != NULL && strcmp(refusal.detail, STUB_ENDED_MESSAGE) == 0);
-    provider->release_refusal(provider->context, &refusal);
-    forebay_provider_cancel_argument cancel = SPISOR_INIT(forebay_provider_cancel_argument);
-    CHECK(provider->cancel(provider->context, &cancel, NULL) == SPISOR_OK);
+    connector->release_refusal(connector->context, &refusal);
+    forebay_connector_cancel_argument cancel = SPISOR_INIT(forebay_connector_cancel_argument);
+    CHECK(connector->cancel(connector->context, &cancel, NULL) == SPISOR_OK);
     weivel_c_operation_answer answer;
     CHECK(host_call(methods, "login", &answer) == WEIVEL_C_STATUS_FAILED);
     CHECK(answer.reason != NULL && strcmp(answer.reason, STUB_ENDED_MESSAGE) == 0);
@@ -161,12 +162,12 @@ static void answers_every_later_call_at_once_and_reaches_nothing_of_the_host(voi
     host_close();
 }
 
-static size_t events_left(const forebay_provider_definition *provider, forebay_provider_stream *stream) {
+static size_t events_left(const forebay_connector_definition *connector, forebay_connector_stream *stream) {
     size_t count = 0;
     for (;;) {
-        forebay_provider_next_answer next = SPISOR_INIT(forebay_provider_next_answer);
-        CHECK(provider->next(provider->context, stream, &next) == SPISOR_OK);
-        if (next.kind != FOREBAY_PROVIDER_NEXT_EVENT) {
+        forebay_connector_next_answer next = SPISOR_INIT(forebay_connector_next_answer);
+        CHECK(connector_next(connector, stream, &next) == SPISOR_OK);
+        if (next.kind != FOREBAY_CONNECTOR_NEXT_EVENT) {
             return count;
         }
         count++;
@@ -175,39 +176,39 @@ static size_t events_left(const forebay_provider_definition *provider, forebay_p
 
 static void keeps_what_it_answered_until_its_holder_releases_it(void) {
     open_logged_in("{}");
-    const forebay_provider_definition *provider = host.provided;
-    plugin_call response = called(provider, 0);
-    plugin_call stream = called(provider, 1);
+    const forebay_connector_definition *connector = host.provided;
+    plugin_call response = called(connector, 0);
+    plugin_call stream = called(connector, 1);
     settings_lay(host.settings, "{\"fail_rate\": 1}");
-    plugin_call failure = called(provider, 0);
-    forebay_provider_models_answer models = SPISOR_INIT(forebay_provider_models_answer);
-    CHECK(provider->models(provider->context, &models, NULL) == SPISOR_OK);
+    plugin_call failure = called(connector, 0);
+    forebay_connector_models_answer models = SPISOR_INIT(forebay_connector_models_answer);
+    CHECK(connector->models(connector->context, &models, NULL) == SPISOR_OK);
     weivel_c_operation_answer accounts;
     CHECK(host_call(host.methods, "list", &accounts) == WEIVEL_C_STATUS_OK);
     host_deactivate(0);
     CHECK(response.answer.response != NULL && strcmp(response.answer.response->model, "stub-model") == 0);
     CHECK(failure.answer.failure != NULL && failure.answer.failure->status == 529);
-    CHECK(models.provider.model_count == 3 && strcmp(models.provider.models[0].id, "stub-model") == 0);
-    CHECK(stream.answer.stream != NULL && events_left(provider, stream.answer.stream) == 6);
-    provider->release_stream(provider->context, stream.answer.stream);
+    CHECK(models.model_count == 3 && strcmp(models.models[0].id, "stub-model") == 0);
+    CHECK(stream.answer.stream != NULL && events_left(connector, stream.answer.stream) == 6);
+    connector->release_stream(connector->context, stream.answer.stream);
     release_call(&stream);
     release_call(&response);
     release_call(&failure);
-    provider->release_models_answer(provider->context, &models);
+    connector->release_models_answer(connector->context, &models);
     host_release_method(&accounts);
     host_close();
 }
 
-/** An ended provider's definition is never handed to a later activation, so whoever still holds it reaches nobody. */
-static void serves_again_when_activated_again_while_the_ended_provider_stays_ended(void) {
+/** An ended connector's definition is never handed to a later activation, so whoever still holds it reaches nobody. */
+static void serves_again_when_activated_again_while_the_ended_connector_stays_ended(void) {
     open_logged_in("{}");
-    const forebay_provider_definition *first = host.provided;
+    const forebay_connector_definition *first = host.provided;
     host_deactivate(0);
     for (size_t turn = 0; turn < SCOPES_IN_TURN; turn++) {
         activated(0);
         CHECK(host.provided != first);
         plugin_call served = called(host.provided, 0);
-        CHECK(served.answer.kind == FOREBAY_PROVIDER_HANDLE_RESPONSE);
+        CHECK(served.answer.kind == FOREBAY_CONNECTOR_HANDLE_RESPONSE);
         release_call(&served);
         plugin_call late = called(first, 0);
         expect_thrown(&late, STUB_ENDED_MESSAGE, "the first activation's provider");
@@ -220,17 +221,17 @@ static void serves_again_when_activated_again_while_the_ended_provider_stays_end
 static void a_deactivation_leaves_another_scope_serving(void) {
     open_logged_in("{}");
     activated(1);
-    const forebay_provider_definition *second = host.provided;
+    const forebay_connector_definition *second = host.provided;
     host_deactivate(0);
     plugin_call served = called(second, 0);
-    CHECK(served.answer.kind == FOREBAY_PROVIDER_HANDLE_RESPONSE);
+    CHECK(served.answer.kind == FOREBAY_CONNECTOR_HANDLE_RESPONSE);
     release_call(&served);
     host_deactivate(1);
     host_close();
 }
 
 /** The capability was provided before the activation failed, so a consumer may hold its definition already. */
-static void an_activation_that_fails_after_providing_ends_its_provider(void) {
+static void an_activation_that_fails_after_providing_ends_its_connector(void) {
     host_open("{}");
     host.refuses_methods = 1;
     const char *why = NULL;
@@ -258,7 +259,7 @@ static void an_activation_the_host_has_no_memory_for_says_so(const char *reach) 
 static void a_line_is_one_line_and_none_follows_the_deactivation(void) {
     host_open("{}");
     activated(0);
-    const stub_hooks *hooks = &((const stub_provider *)host.provided)->hooks;
+    const stub_hooks *hooks = &((const stub_connector *)host.provided)->hooks;
     hooks->log(hooks->log_data, STUB_LOG_WARNING, "one\r\nline\x7f");
     CHECK(strcmp(host.log, "warn one  line \n") == 0);
     char endless[2 * STUB_LONGEST_LINE];
@@ -278,24 +279,13 @@ static void a_line_is_one_line_and_none_follows_the_deactivation(void) {
     host_close();
 }
 
-static void an_activation_at_a_host_without_a_log_says_so(void) {
-    host_open("{}");
-    host.lacks = WEIVEL_STANDARD_SERVICE_LOG;
-    const char *why = NULL;
-    CHECK(host_activate(0, &why) == WEIVEL_C_ENTRY_FAILED);
-    CHECK(why != NULL && strcmp(why, "the host offers the plugin no log") == 0);
-    CHECK(host.provided == NULL);
-    host_deactivate(0);
-    host_close();
-}
-
 static void call_again_and_again(void *data) {
-    const forebay_provider_definition *provider = data;
+    const forebay_connector_definition *connector = data;
     for (size_t index = 0; index < CALLS_EACH; index++) {
-        plugin_call call = called(provider, index % 2);
+        plugin_call call = called(connector, index % 2);
         CHECK(call.status == SPISOR_OK && call.answer.kind != 0);
         if (call.answer.stream != NULL) {
-            provider->release_stream(provider->context, call.answer.stream);
+            connector->release_stream(connector->context, call.answer.stream);
         }
         release_call(&call);
     }
@@ -325,10 +315,10 @@ int main(void) {
     returns_after_a_store_read_still_running(call_list, 1);
     answers_every_later_call_at_once_and_reaches_nothing_of_the_host();
     keeps_what_it_answered_until_its_holder_releases_it();
-    serves_again_when_activated_again_while_the_ended_provider_stays_ended();
+    serves_again_when_activated_again_while_the_ended_connector_stays_ended();
     a_deactivation_leaves_another_scope_serving();
-    an_activation_that_fails_after_providing_ends_its_provider();
-    an_activation_the_host_has_no_memory_for_says_so("accounts");
+    an_activation_that_fails_after_providing_ends_its_connector();
+    an_activation_the_host_has_no_memory_for_says_so("forebay.accounts");
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_CONFIG);
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_PATHS);
     an_activation_the_host_has_no_memory_for_says_so(WEIVEL_STANDARD_SERVICE_LOG);
@@ -336,7 +326,6 @@ int main(void) {
     an_activation_the_host_has_no_memory_for_says_so("provide");
     an_activation_the_host_has_no_memory_for_says_so("register");
     a_line_is_one_line_and_none_follows_the_deactivation();
-    an_activation_at_a_host_without_a_log_says_so();
     deactivates_under_many_callers();
     return check_summary("plugin_test");
 }

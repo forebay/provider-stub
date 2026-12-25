@@ -24,7 +24,7 @@ typedef struct canned_response {
     char *text;
 } canned_response;
 
-struct forebay_provider_stream {
+struct forebay_connector_stream {
     forebay_ir_event events[EVENT_COUNT];
     forebay_ir_usage start_usage;
     forebay_ir_usage delta_usage;
@@ -46,6 +46,7 @@ typedef struct stub_failure_block {
 static forebay_ir_usage usage_of(uint64_t output_tokens) {
     forebay_ir_usage usage;
     memset(&usage, 0, sizeof usage);
+    usage.size = (uint32_t)sizeof usage;
     usage.has_input_tokens = 1;
     usage.input_tokens = INPUT_TOKENS;
     usage.has_output_tokens = 1;
@@ -120,7 +121,7 @@ void stub_response_release(const forebay_ir_response *response) {
     }
 }
 
-static void fill_events(forebay_provider_stream *stream) {
+static void fill_events(forebay_connector_stream *stream) {
     forebay_ir_event *events = stream->events;
     stream->start_usage = usage_of(0);
     stream->delta_usage = usage_of(OUTPUT_TOKENS);
@@ -140,8 +141,8 @@ static void fill_events(forebay_provider_stream *stream) {
     events[5].kind = FOREBAY_IR_EVENT_MESSAGE_STOP;
 }
 
-forebay_provider_stream *stub_canned_stream(const char *model, const char *response_text) {
-    forebay_provider_stream *stream = spisor_memory_allocate_zeroed(1, sizeof *stream);
+forebay_connector_stream *stub_canned_stream(const char *model, const char *response_text) {
+    forebay_connector_stream *stream = spisor_memory_allocate_zeroed(1, sizeof *stream);
     if (stream == NULL) {
         return NULL;
     }
@@ -155,7 +156,7 @@ forebay_provider_stream *stub_canned_stream(const char *model, const char *respo
     return stream;
 }
 
-void stub_stream_belongs_to(forebay_provider_stream *stream, stub_calls *calls, stub_call *call,
+void stub_stream_belongs_to(forebay_connector_stream *stream, stub_calls *calls, stub_call *call,
                             double milliseconds) {
     stream->calls = calls;
     stream->call = call;
@@ -163,7 +164,7 @@ void stub_stream_belongs_to(forebay_provider_stream *stream, stub_calls *calls, 
     stub_calls_streams(calls, call);
 }
 
-const forebay_ir_event *stub_stream_next(forebay_provider_stream *stream, int *cancelled) {
+const forebay_ir_event *stub_stream_next(forebay_connector_stream *stream, int *cancelled) {
     *cancelled = 0;
     if (stream->next == EVENT_COUNT) {
         return NULL;
@@ -172,7 +173,7 @@ const forebay_ir_event *stub_stream_next(forebay_provider_stream *stream, int *c
     return *cancelled ? NULL : &stream->events[stream->next++];
 }
 
-void stub_stream_release(forebay_provider_stream *stream) {
+void stub_stream_release(forebay_connector_stream *stream) {
     if (stream != NULL) {
         if (stream->call != NULL) {
             stub_calls_end(stream->calls, stream->call);

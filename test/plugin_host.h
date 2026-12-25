@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_TEST_PLUGIN_HOST_H
-#define PROVIDER_STUB_TEST_PLUGIN_HOST_H
+#ifndef CONNECTOR_STUB_TEST_PLUGIN_HOST_H
+#define CONNECTOR_STUB_TEST_PLUGIN_HOST_H
 
 /**
  * @file
@@ -16,7 +16,7 @@
 
 #include "check.h"
 #include "forebay/accounts.h"
-#include "forebay/provider.h"
+#include "forebay/connector.h"
 #include "scratch.h"
 #include "spisor/json_allocation.h"
 #include "spisor/json_value.h"
@@ -37,7 +37,7 @@ typedef struct plugin_host {
     weivel_standard_paths paths;
     weivel_standard_config config;
     weivel_standard_log logged;
-    const forebay_provider_definition *provided;
+    const forebay_connector_definition *provided;
     const weivel_c_methods *methods;
     int refuses_methods;
     /** The id of a service the host does not offer, NULL for none. */
@@ -152,7 +152,7 @@ weivel_c_status weivel_c_context_get_service(weivel_c_context *context, const ch
         *service = NULL;
         return WEIVEL_C_STATUS_NONE;
     }
-    *service = strcmp(id, "accounts") == 0                        ? (void *)&host.accounts
+    *service = strcmp(id, "forebay.accounts") == 0                        ? (void *)&host.accounts
                : strcmp(id, WEIVEL_STANDARD_SERVICE_PATHS) == 0  ? (void *)&host.paths
                : strcmp(id, WEIVEL_STANDARD_SERVICE_CONFIG) == 0 ? (void *)&host.config
                : strcmp(id, WEIVEL_STANDARD_SERVICE_LOG) == 0    ? (void *)&host.logged

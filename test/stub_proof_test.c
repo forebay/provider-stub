@@ -2,7 +2,7 @@
  * @file
  * The stub through the real host: spisor-host installs a loader requiring this repo's built plugin, listed from its
  * own plugin.json, and the test-only caller plugin, both in the c-host layer, beside the built forebay-library, whose
- * `accounts` the stub consumes and whose `forebay.provider` contract the host checks the stub's provide against. Each
+ * `accounts` the stub consumes and whose `forebay.connector` contract the host checks the stub's provide against. Each
  * action is one run of the host: the stub's own `login` and `accounts`, and the caller's calls of the contract.
  */
 
@@ -10,13 +10,13 @@
 
 #include <time.h>
 
-#define STUB "provider-stub"
-#define CALLER "provider-caller"
-#define SECOND_CALLER "provider-caller-second"
+#define STUB "connector-stub"
+#define CALLER "connector-caller"
+#define SECOND_CALLER "connector-caller-second"
 #define SECOND_LANGUAGE "second"
-#define SERVED_TEXT "Hello from provider-stub: the provider pipeline works end to end. (served by stub-model)"
-#define CANCELLED_TEXT "provider-stub's call was cancelled before it was served"
-#define STREAM_CANCELLED_TEXT "provider-stub's stream was cancelled before its end"
+#define SERVED_TEXT "Hello from connector-stub: the provider pipeline works end to end. (served by stub-model)"
+#define CANCELLED_TEXT "connector-stub's call was cancelled before it was served"
+#define STREAM_CANCELLED_TEXT "connector-stub's stream was cancelled before its end"
 #define MANIFEST_BYTES 4096
 #define SETTINGS_BYTES 512
 #define LIMIT_MILLISECONDS 600000.0
@@ -27,9 +27,9 @@ static void list_caller(host_world *world, const char *id, const char *language)
     char service[128];
     snprintf(service, sizeof service, "%s:calls", id);
     snprintf(manifest, sizeof manifest,
-             "{\"id\": \"%s\", \"importName\": \"%s\", \"api\": 1, \"version\": \"1.0.0\", "
+             "{\"id\": \"%s\", \"importName\": \"%s\", \"version\": \"1.0.0\", "
              "\"language\": \"%s\", \"entry\": \"%s\", "
-             "\"capabilities\": {\"provides\": [], \"consumes\": [\"forebay.provider\"]}, "
+             "\"capabilities\": {\"provides\": [], \"consumes\": [\"forebay.connector\"]}, "
              "\"services\": {\"provides\": [\"%s\"], \"consumes\": []}, "
              "\"actions\": {"
              "\"count\": {\"call\": {\"service\": \"%s\", \"method\": \"count\"}}, "
@@ -42,7 +42,7 @@ static void list_caller(host_world *world, const char *id, const char *language)
     char rest[256];
     snprintf(rest, sizeof rest, "inputs/%s", id);
     char *folder = runtime_joined(world->base.root, rest);
-    write_in(folder, "plugin.json", manifest);
+    write_manifest_in(folder, manifest);
     char *manifest_path = runtime_joined(folder, "plugin.json");
     list_built_plugin(world, manifest_path, CALLER_PLUGIN_PATH);
     spisor_memory_release(manifest_path);
@@ -128,10 +128,10 @@ static void the_stub_serves_through_the_host_after_its_login_action(void) {
     host_world world;
     install_world(&world, "serves", "{}");
     expect_action(&world, CALLER, "count", "1 providers");
-    expect_action(&world, CALLER, "models", "provider-stub:");
+    expect_action(&world, CALLER, "models", "connector-stub:");
     expect_action(&world, CALLER, "handle", "failure 503");
     expect_action(&world, STUB, "login", "stub-1@example.com");
-    expect_action(&world, CALLER, "models", "provider-stub: stub-model stub-pro stub-fast");
+    expect_action(&world, CALLER, "models", "connector-stub: stub-model stub-pro stub-fast");
     expect_action(&world, CALLER, "handle", "response: " SERVED_TEXT);
     expect_action(&world, CALLER, "handle-stream", "stream of 6 events: " SERVED_TEXT);
     expect_action(&world, STUB, "accounts", "stub-1@example.com");
@@ -191,7 +191,7 @@ static void a_caller_in_another_language_is_refused_its_layer(void) {
     install_world_with(&world, "layers", "{}", 1);
     expect_action(&world, CALLER, "count", "1 providers");
     expect_action_refused(&world, SECOND_CALLER, "count",
-                          SECOND_CALLER " (" SECOND_LANGUAGE ") consumes forebay.provider, which only " STUB
+                          SECOND_CALLER " (" SECOND_LANGUAGE ") consumes forebay.connector, which only " STUB
                           " (c) provides, and a start that runs one layer alone carries no call between layers");
     finish_world(&world);
 }

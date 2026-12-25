@@ -22,6 +22,9 @@ static const named_model NAMED_MODELS[] = {
     {"stub-fast", "Stub Fast"},
 };
 
+/** The stub answers whatever it is sent with the same text, so a request to it may hold anything. */
+static const char *const TAKES[] = {"image", "tools", "thinking"};
+
 #define NAMED_MODEL_COUNT (sizeof NAMED_MODELS / sizeof NAMED_MODELS[0])
 
 /** The models and the ids and names past the named ones, which `stub-<n>` and `Stub <n>` spell. */
@@ -79,9 +82,12 @@ static void fill_model(catalog_storage *storage, size_t index) {
     model->context = CONTEXT_WINDOW;
     model->has_output = 1;
     model->output = OUTPUT_LIMIT;
+    model->has_takes = 1;
+    model->takes = TAKES;
+    model->take_count = sizeof TAKES / sizeof TAKES[0];
 }
 
-spisor_status stub_catalog_fill(double count, int serving, forebay_provider_models_answer *answer) {
+spisor_status stub_catalog_fill(double count, int serving, forebay_connector_models_answer *answer) {
     size_t model_count = model_count_of(count, serving);
     catalog_storage *storage = allocate_storage(model_count);
     if (storage == NULL) {
@@ -90,16 +96,16 @@ spisor_status stub_catalog_fill(double count, int serving, forebay_provider_mode
     for (size_t index = 0; index < model_count; index++) {
         fill_model(storage, index);
     }
-    answer->provider.provider = STUB_PROVIDER_NAME;
-    answer->provider.models = storage->models;
-    answer->provider.model_count = model_count;
-    answer->provider.has_ranking = 0;
-    answer->provider.default_model = STUB_DEFAULT_MODEL_ID;
+    answer->provider = STUB_CONNECTOR_NAME;
+    answer->models = storage->models;
+    answer->model_count = model_count;
+    answer->has_ranking = 0;
+    answer->default_model = STUB_DEFAULT_MODEL_ID;
     answer->storage = storage;
     return SPISOR_OK;
 }
 
-void stub_catalog_release(forebay_provider_models_answer *answer) {
+void stub_catalog_release(forebay_connector_models_answer *answer) {
     free_storage(answer->storage);
     uint32_t size = answer->size;
     memset(answer, 0, sizeof *answer);

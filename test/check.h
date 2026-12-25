@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_TEST_CHECK_H
-#define PROVIDER_STUB_TEST_CHECK_H
+#ifndef CONNECTOR_STUB_TEST_CHECK_H
+#define CONNECTOR_STUB_TEST_CHECK_H
 
 #include <math.h>
 #include <stdarg.h>

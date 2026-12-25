@@ -1,5 +1,5 @@
-#ifndef PROVIDER_STUB_RATE_LIMIT_H
-#define PROVIDER_STUB_RATE_LIMIT_H
+#ifndef CONNECTOR_STUB_RATE_LIMIT_H
+#define CONNECTOR_STUB_RATE_LIMIT_H
 
 #include "stub_accounts.h"
 #include "stub_settings.h"

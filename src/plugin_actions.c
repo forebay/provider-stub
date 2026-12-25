@@ -11,7 +11,7 @@
 #define CODE_INPUT "code"
 #define SIGN_IN_CODE "stub-code"
 /** Nothing answers at it: the domain is reserved for examples. */
-#define SIGN_IN_ADDRESS "https://example.com/provider-stub/sign-in"
+#define SIGN_IN_ADDRESS "https://example.com/connector-stub/sign-in"
 #define SIGN_IN_WORDS                                                                                              \
     "A real provider shows a code on the page below once you signed in there. This one is a demo: its code is "     \
     SIGN_IN_CODE "."
@@ -75,12 +75,12 @@ static weivel_c_status answer_of(const plugin_actions *actions, accounts_step st
 
 static weivel_c_status answered_by(const plugin_actions *actions, accounts_step step,
                                    const weivel_standard_value *arguments, weivel_c_operation_answer *answer) {
-    if (!stub_calls_enter(actions->provider->calls)) {
+    if (!stub_calls_enter(actions->connector->calls)) {
         answer->reason = STUB_ENDED_MESSAGE;
         return WEIVEL_C_STATUS_FAILED;
     }
     weivel_c_status status = answer_of(actions, step, arguments, answer);
-    stub_calls_leave(actions->provider->calls);
+    stub_calls_leave(actions->connector->calls);
     return status;
 }
 
@@ -144,17 +144,17 @@ static int add_model(cJSON *models, const forebay_catalog_model *offered) {
            cJSON_AddStringToObject(model, "name", offered->name) != NULL;
 }
 
-/** Adds the provider's name and the models it offers, as `forebay.provider` answers them. */
+/** Adds the connector's name and the models it offers, as `forebay.connector` answers them. */
 static spisor_status add_offered(const plugin_actions *actions, cJSON *answer, spisor_refusal *refusal) {
-    forebay_provider_models_answer offered = SPISOR_INIT(forebay_provider_models_answer);
+    forebay_connector_models_answer offered = SPISOR_INIT(forebay_connector_models_answer);
     cJSON *models = cJSON_AddArrayToObject(answer, "models");
     spisor_status status =
-        models == NULL ? SPISOR_OUT_OF_MEMORY : stub_provider_offer(actions->provider, &offered, refusal);
-    if (status == SPISOR_OK && cJSON_AddStringToObject(answer, "provider", offered.provider.provider) == NULL) {
+        models == NULL ? SPISOR_OUT_OF_MEMORY : stub_connector_offer(actions->connector, &offered, refusal);
+    if (status == SPISOR_OK && cJSON_AddStringToObject(answer, "provider", offered.provider) == NULL) {
         status = SPISOR_OUT_OF_MEMORY;
     }
-    for (size_t index = 0; status == SPISOR_OK && index < offered.provider.model_count; index++) {
-        status = add_model(models, &offered.provider.models[index]) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
+    for (size_t index = 0; status == SPISOR_OK && index < offered.model_count; index++) {
+        status = add_model(models, &offered.models[index]) ? SPISOR_OK : SPISOR_OUT_OF_MEMORY;
     }
     stub_catalog_release(&offered);
     return status;
@@ -223,10 +223,10 @@ static weivel_c_status call_step(void *data, const weivel_standard_value *argume
     return answered_by(action->actions, STEPS[action->index].step, arguments, answer);
 }
 
-void plugin_actions_describe(plugin_actions *actions, const stub_accounts *accounts, const stub_provider *provider,
+void plugin_actions_describe(plugin_actions *actions, const stub_accounts *accounts, const stub_connector *connector,
                              double (*now)(void)) {
     actions->accounts = accounts;
-    actions->provider = provider;
+    actions->connector = connector;
     actions->now = now;
     for (size_t index = 0; index < PLUGIN_ACTION_COUNT; index++) {
         actions->operations[index].size = (uint32_t)sizeof actions->operations[index];

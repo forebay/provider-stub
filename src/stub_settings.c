@@ -17,9 +17,9 @@ static const strategy_name STRATEGIES[] = {
     {"hybrid", FOREBAY_ACCOUNTS_HYBRID},
 };
 
-/** Sets `*refusal` to "the <key> setting of provider-stub <ending><value>", NULL when memory ran out; answers 0. */
+/** Sets `*refusal` to "the <key> setting of connector-stub <ending><value>", NULL when memory ran out; answers 0. */
 static int refused(char **refusal, const char *key, const char *ending, const char *value) {
-    *refusal = stub_text("the %s setting of provider-stub %s%s", key, ending, value);
+    *refusal = stub_text("the %s setting of connector-stub %s%s", key, ending, value);
     return 0;
 }
 
