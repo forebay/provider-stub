@@ -204,7 +204,7 @@ static int add_item(cJSON *items, const spisor_value *account, double now) {
         return 0;
     }
     return cJSON_AddStringToObject(item, "id", id) != NULL && cJSON_AddStringToObject(item, "label", id) != NULL &&
-           add_standing(item, account, now);
+           cJSON_AddStringToObject(item, "credential", "login") != NULL && add_standing(item, account, now);
 }
 
 spisor_status stub_accounts_items(const stub_accounts *accounts, double now, cJSON *items, spisor_refusal *refusal) {

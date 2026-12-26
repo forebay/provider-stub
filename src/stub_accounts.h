@@ -59,7 +59,7 @@ spisor_status stub_accounts_login(const stub_accounts *accounts, double now, spi
 
 /**
  * Adds an item for each account to `items`, in store order, as an interface reads a plugin's items: `ready`, `paused`, or
- * `limited` with `until` for one reported rate limited and still cooling at `now`.
+ * `limited` with `until` for one reported rate limited and still cooling at `now`, each with the `credential` of a sign-in.
  */
 spisor_status stub_accounts_items(const stub_accounts *accounts, double now, cJSON *items, spisor_refusal *refusal);
 
