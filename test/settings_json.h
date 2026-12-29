@@ -6,7 +6,7 @@
  * The settings a test runs under, as JSON: what plugin.json defaults, with the test's own laid over them.
  */
 
-#include "check.h"
+#include "stub_check.h"
 #include "cJSON.h"
 
 static inline cJSON *manifest_defaults(void) {

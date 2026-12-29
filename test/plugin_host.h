@@ -14,7 +14,7 @@
 #include <weivel/c/host/entry.h>
 #include <weivel/services.h>
 
-#include "check.h"
+#include "stub_check.h"
 #include "forebay/accounts.h"
 #include "forebay/connector.h"
 #include "scratch.h"

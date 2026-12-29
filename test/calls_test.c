@@ -4,7 +4,7 @@
  * while it waits.
  */
 
-#include "check.h"
+#include "stub_check.h"
 #include "stub_calls.h"
 #include "stub_clock.h"
 
