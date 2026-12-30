@@ -73,7 +73,7 @@ without reaching any real upstream. It names no vendor: its failures are forebay
   first, and answers `{"added": <id>}`; `sign-in` does the same for a pasted code, which its first
   answer asks for with an address, as a real provider's does (the code is `stub-code`, and the address is an example's,
   where nothing answers); `accounts` answers `{provider, items, models}`, the shape an interface reads of any plugin, an
-  account `ready`, `paused`, or `limited` with `until`; `pause`, `resume` and `remove` take an account's id.
+  account `ready`, `paused`, or `limited` with `until`, its `credential` always `login`, a model with its `context`; `pause`, `resume` and `remove` take an account's id.
 - `src/stub_catalog.c`, `src/stub_replies.c`, `src/stub_settings.c`, `src/plugin_config.c`, `src/stub_text.c`,
   `src/stub_clock.c`: the model list, the replies and failure bodies, the settings read through `weivel.config` at
   every call, texts made as long as they need to be, the system's time, the steady clock waits count on, and the dice.
