@@ -141,7 +141,8 @@ static int add_model(cJSON *models, const forebay_catalog_model *offered) {
         return 0;
     }
     return cJSON_AddStringToObject(model, "id", offered->id) != NULL &&
-           cJSON_AddStringToObject(model, "name", offered->name) != NULL;
+           cJSON_AddStringToObject(model, "name", offered->name) != NULL &&
+           (!offered->has_context || cJSON_AddNumberToObject(model, "context", (double)offered->context) != NULL);
 }
 
 /** Adds the connector's name and the models it offers, as `forebay.connector` answers them. */

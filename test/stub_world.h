@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "check.h"
+#include "stub_check.h"
 #include "cJSON.h"
 #include "forebay/accounts.h"
 #include "scratch.h"

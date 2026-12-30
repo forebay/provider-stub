@@ -206,9 +206,11 @@ static void a_limited_account_is_listed_with_when_it_frees(void) {
     CHECK(called(&actions, "list", &answer) == WEIVEL_C_STATUS_OK);
     char expected[512];
     snprintf(expected, sizeof expected,
-             "{\"items\": [{\"id\": \"stub-1@example.com\", \"label\": \"stub-1@example.com\", \"state\": \"limited\", "
-             "\"until\": %.0f}], \"models\": [{\"id\": \"stub-model\", \"name\": \"Stub Default\"}, "
-             "{\"id\": \"stub-pro\", \"name\": \"Stub Pro\"}, {\"id\": \"stub-fast\", \"name\": \"Stub Fast\"}], "
+             "{\"items\": [{\"id\": \"stub-1@example.com\", \"label\": \"stub-1@example.com\", \"credential\": \"login\", "
+             "\"state\": \"limited\", \"until\": %.0f}], \"models\": ["
+             "{\"id\": \"stub-model\", \"name\": \"Stub Default\", \"context\": 200000}, "
+             "{\"id\": \"stub-pro\", \"name\": \"Stub Pro\", \"context\": 200000}, "
+             "{\"id\": \"stub-fast\", \"name\": \"Stub Fast\", \"context\": 200000}], "
              "\"provider\": \"connector-stub\"}",
              world_now() + 60000);
     expect_json(&answer, expected);
