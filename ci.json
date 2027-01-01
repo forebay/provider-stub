@@ -3,7 +3,7 @@
   "naula": "c2567fd8f450c0290aee936158a599c96ca54753",
   "jobs": {
     "sanitized": {
-      "on": { "push": ["default", "development"], "manual": true },
+      "on": { "manual": true },
       "minutes": 60,
       "run": [
         ["naula", "siblings"],
@@ -13,7 +13,7 @@
       ]
     },
     "release": {
-      "on": { "push": ["default", "development"], "manual": true },
+      "on": { "manual": true },
       "minutes": 60,
       "run": [
         ["naula", "siblings"],
