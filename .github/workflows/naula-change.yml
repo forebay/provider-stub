@@ -26,7 +26,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: 'ebafedb04c7bccff19942058bbcf36f6020e18e8'
+          NAULA_COMMIT: 'd3bc44779dae4e48d31f9fed58d818e59e6f8cfc'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -63,7 +63,7 @@ jobs:
           PUSHED_REF: ${{ github.ref }}
           PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          answer='!f() { test "$1" != get || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
           git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
           previous=()
           [ -z "$PREVIOUS" ] || previous=(--previous "$PREVIOUS")
@@ -85,7 +85,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: 'ebafedb04c7bccff19942058bbcf36f6020e18e8'
+          NAULA_COMMIT: 'd3bc44779dae4e48d31f9fed58d818e59e6f8cfc'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -115,9 +115,16 @@ jobs:
           cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
       - name: Check the made files
         run: '"$RUNNER_TEMP/naula/build/bin/naula" ci check'
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch debug
       - name: Run the job
         timeout-minutes: 60
-        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run debug'
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run debug --offline'
   'sanitized':
     needs: ['change']
     if: >-
@@ -144,7 +151,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: 'ebafedb04c7bccff19942058bbcf36f6020e18e8'
+          NAULA_COMMIT: 'd3bc44779dae4e48d31f9fed58d818e59e6f8cfc'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -174,9 +181,16 @@ jobs:
           cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
       - name: Check the made files
         run: '"$RUNNER_TEMP/naula/build/bin/naula" ci check'
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch sanitized
       - name: Run the job
         timeout-minutes: 60
-        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized'
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run sanitized --offline'
   'release':
     needs: ['change']
     if: >-
@@ -205,7 +219,7 @@ jobs:
       - name: Fetch naula
         env:
           TOKEN: ${{ github.token }}
-          NAULA_COMMIT: 'ebafedb04c7bccff19942058bbcf36f6020e18e8'
+          NAULA_COMMIT: 'd3bc44779dae4e48d31f9fed58d818e59e6f8cfc'
         run: |
           token=$TOKEN
           unset TOKEN
@@ -235,6 +249,13 @@ jobs:
           cmake --build "$naula/build" --config Release -j "$(getconf _NPROCESSORS_ONLN)"
       - name: Check the made files
         run: '"$RUNNER_TEMP/naula/build/bin/naula" ci check'
+      - name: Place the dependencies
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          answer='!f() { test "$1" != get || test -z "$TOKEN" || printf "username=x-access-token\npassword=%s\n" "$TOKEN"; }; f'
+          git config --global "credential.$GITHUB_SERVER_URL.helper" "$answer"
+          "$RUNNER_TEMP/naula/build/bin/naula" ci fetch release
       - name: Run the job
         timeout-minutes: 60
-        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release'
+        run: '"$RUNNER_TEMP/naula/build/bin/naula" ci run release --offline'
