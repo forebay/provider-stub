@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "from": "f6c446073cf31e1703d17af3c82aa70962c0bc12acffd8f05e3b2c9b1efdae10",
+  "jobs": {
+    "readme": {
+      "run": [
+        ["node",{"source":".github/actions/generate-readme/generate-readme.ts"},"--offline","--repository","forebay/provider-stub","--output","README.md"]
+      ],
+      "writes": [
+        "README.md"
+      ],
+      "minutes": 10,
+      "tools": {
+        "node": "24.23.0"
+      }
+    }
+  }
+}
